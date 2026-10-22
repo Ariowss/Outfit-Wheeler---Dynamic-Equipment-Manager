@@ -404,7 +404,28 @@ void OrbitCameraListener(const char* data) {
     } catch (...) {}
 }
 
-void ZoomCameraListener(const char*) {
+void ZoomCameraListener(const char* data) {
+    try {
+        json req = json::parse(data ? data : "{}");
+        float delta = req.value("delta", 0.0f);
+        if (delta == 0.0f) return;
+
+        SKSE::GetTaskInterface()->AddTask([delta]() {
+            auto cam = RE::PlayerCamera::GetSingleton();
+            if (!cam || !cam->currentState) return;
+            if (cam->currentState->id == RE::CameraState::kThirdPerson || cam->currentState->id == RE::CameraState::kAutoVanity) {
+                auto* tpState = static_cast<RE::ThirdPersonState*>(cam->currentState.get());
+                if (tpState) {
+                    float currentZoom = g_hasLockedZoom.load(std::memory_order_acquire) ? g_lockedZoomOffset : tpState->targetZoomOffset;
+                    float newZoom = std::clamp(currentZoom + delta, -0.2f, 2.5f);
+                    g_lockedZoomOffset = newZoom;
+                    g_hasLockedZoom.store(true, std::memory_order_release);
+                    tpState->targetZoomOffset = newZoom;
+                    tpState->currentZoomOffset = newZoom;
+                }
+            }
+        });
+    } catch (...) {}
 }
 
 void PanCameraListener(const char* data) {
@@ -649,9 +670,9 @@ void SetTypingModeListener(const char* data) {
             auto controlMap = RE::ControlMap::GetSingleton();
             if (controlMap) {
                 if (typing) {
-                    controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, false);
-                } else if (!isMenuOpen.load(std::memory_order_acquire)) {
-                    controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
+                    controlMap->GetRuntimeData().textEntryCount = 1;
+                } else {
+                    controlMap->GetRuntimeData().textEntryCount = 0;
                 }
             }
         });
@@ -1092,18 +1113,31 @@ void AddWheelListener(const char* data) {
 void AddSlotListener(const char* data) {
     bool editMode = true;
     std::string initialContextTag = "";
+    size_t targetWheelIdx = 0;
+    bool hasTargetWheel = false;
     try {
         if (data && data[0] != 0) {
             json req = json::parse(data);
             editMode = req.value("editMode", true);
             initialContextTag = req.value("contextTag", "");
+            if (req.contains("wheelIndex")) {
+                if (req["wheelIndex"].is_number()) {
+                    targetWheelIdx = req["wheelIndex"].get<size_t>();
+                    hasTargetWheel = true;
+                } else if (req["wheelIndex"].is_string()) {
+                    try {
+                        targetWheelIdx = std::stoull(req["wheelIndex"].get<std::string>());
+                        hasTargetWheel = true;
+                    } catch (...) {}
+                }
+            }
         }
     } catch (...) {}
 
-    SKSE::GetTaskInterface()->AddTask([editMode, initialContextTag]() {
+    SKSE::GetTaskInterface()->AddTask([editMode, initialContextTag, targetWheelIdx, hasTargetWheel]() {
         std::lock_guard<std::recursive_mutex> lock(g_dataMutex);
         auto& wheels = g_manager.GetActiveWheels();
-        size_t activeIdx = g_manager.GetActiveWheelIndex();
+        size_t activeIdx = (hasTargetWheel && targetWheelIdx < wheels.size()) ? targetWheelIdx : g_manager.GetActiveWheelIndex();
         if (!wheels.empty() && activeIdx < wheels.size()) {
             Slot s;
             if (!initialContextTag.empty() && initialContextTag != "ALL") {
@@ -1117,7 +1151,7 @@ void AddSlotListener(const char* data) {
 
             if (PrismaUI && view != 0) {
                 std::string jsCmd = GetWheelJsonInternal(editMode);
-                PrismaUI->InteropCall(view, "openWheel", jsCmd.c_str());
+                PrismaUI->InteropCall(view, "updateActiveWheel", jsCmd.c_str());
                 RE::DebugNotification("Added slot!");
             }
         }

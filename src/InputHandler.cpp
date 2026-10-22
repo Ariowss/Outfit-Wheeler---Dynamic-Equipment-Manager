@@ -219,6 +219,7 @@ void HideWheel() {
     }
     auto controlMap = RE::ControlMap::GetSingleton();
     if (controlMap) {
+        controlMap->GetRuntimeData().textEntryCount = 0;
         controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
     }
     SetCameraInputHandlingEnabled(true);
@@ -278,6 +279,23 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
     bool currentlyOpen = isMenuOpen.load(std::memory_order_acquire);
     bool isEditMode = g_isEditModeOpen.load(std::memory_order_acquire);
     bool isTypingActive = g_isTyping.load(std::memory_order_acquire);
+
+    if (currentlyOpen && isTypingActive) {
+        auto controlMap = RE::ControlMap::GetSingleton();
+        if (controlMap) {
+            controlMap->GetRuntimeData().textEntryCount = 1;
+        }
+        for (auto event = *a_event; event; event = event->next) {
+            if (event->eventType == RE::INPUT_EVENT_TYPE::kButton) {
+                auto buttonEvent = event->AsButtonEvent();
+                if (buttonEvent && buttonEvent->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
+                    buttonEvent->GetRuntimeData().heldDownSecs = 0.0f;
+                    buttonEvent->GetRuntimeData().value = 0.0f;
+                }
+            }
+        }
+        return RE::BSEventNotifyControl::kContinue;
+    }
 
     auto player = RE::PlayerCharacter::GetSingleton();
     if (!player || !player->Is3DLoaded() || player->IsDead()) return RE::BSEventNotifyControl::kContinue;

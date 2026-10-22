@@ -159,21 +159,26 @@ function showSlotContextMenu(x, y, slotIndex) {
         const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
         menu.style.visibility = 'hidden';
         menu.style.display = 'flex';
-        const menuW = menu.offsetWidth || 180;
-        const menuH = menu.offsetHeight || 260;
+        const menuW = Math.max(menu.offsetWidth || 0, 180);
+        const menuH = Math.max(menu.offsetHeight || 0, 360);
         const rawVw = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 1920) || 1920;
         const rawVh = window.innerHeight || (document.documentElement ? document.documentElement.clientHeight : 1080) || 1080;
         const vw = rawVw / scale;
         const vh = rawVh / scale;
-        let posX = (typeof x === 'number' && !isNaN(x)) ? (x / scale) : (vw / 2);
-        let posY = (typeof y === 'number' && !isNaN(y)) ? (y / scale) : (vh / 2);
+        let posX = (typeof x === 'number' && !isNaN(x) && x > 0) ? (x / scale) : (vw / 2);
+        let posY = (typeof y === 'number' && !isNaN(y) && y > 0) ? (y / scale) : (vh / 2);
         if (posX + menuW > vw - 15) posX = Math.max(15, posX - menuW);
-        if (posY + menuH > vh - 15) {
+        if (posY > (vh / 2) || (posY + menuH > vh - 20)) {
             if (posY - menuH >= 15) posY = posY - menuH;
-            else posY = Math.max(15, vh - menuH - 15);
+            else posY = Math.max(15, vh - menuH - 20);
+        } else {
+            posY = Math.max(15, posY);
         }
         posX = Math.max(15, Math.min(posX, Math.max(15, vw - menuW - 15)));
         posY = Math.max(15, Math.min(posY, Math.max(15, vh - menuH - 15)));
+        const maxH = Math.max(160, Math.round(vh - posY - 15));
+        menu.style.maxHeight = maxH + 'px';
+        menu.style.overflowY = 'auto';
         menu.style.left = Math.round(posX) + 'px';
         menu.style.top = Math.round(posY) + 'px';
         menu.style.visibility = 'visible';
@@ -1292,6 +1297,23 @@ function showRenameModal(titleText, initialValue) {
         input.value = initialValue;
         modal.style.display = 'flex';
         setTyping(true);
+        input.onfocus = () => setTyping(true);
+        input.onblur = () => {
+            if (!modal || modal.style.display === 'none') {
+                setTyping(false);
+            }
+        };
+        input.onkeydown = (e) => {
+            if (e) e.stopPropagation();
+            if (e.key === 'Enter') confirmRename();
+            else if (e.key === 'Escape') hideRenameModal();
+        };
+        input.onkeyup = (e) => {
+            if (e) e.stopPropagation();
+        };
+        input.onkeypress = (e) => {
+            if (e) e.stopPropagation();
+        };
         setTimeout(() => {
             input.focus();
             input.select();

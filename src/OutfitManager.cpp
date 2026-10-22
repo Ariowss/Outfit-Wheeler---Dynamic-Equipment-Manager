@@ -726,13 +726,21 @@ void LoadData() {
                 if (aID == 0) {
                     aID = fallbackKeyID;
                 }
-                if (aID == 0) continue;
+                if (aID == 0x00000014 || aID == 0) {
+                    aID = 0x00000007;
+                }
 
                 if (actorDataJson.is_object() && actorDataJson.contains("profile")) {
                     g_manager.actorProfiles[aID] = DeserializeProfile(actorDataJson["profile"]);
                 } else {
                     g_manager.actorProfiles[aID] = DeserializeProfile(actorDataJson);
                 }
+            }
+            if (g_manager.actorProfiles.contains(0x00000014)) {
+                if (!g_manager.actorProfiles.contains(0x00000007) || g_manager.actorProfiles[0x00000007].wheels.empty()) {
+                    g_manager.actorProfiles[0x00000007] = std::move(g_manager.actorProfiles[0x00000014]);
+                }
+                g_manager.actorProfiles.erase(0x00000014);
             }
         } else if (root.contains("wheels")) {
             g_manager.actorProfiles.clear();
@@ -941,10 +949,8 @@ bool ImportConfigFromString(const std::string& jsonStr) {
                     if (resolvedActor != 0) aID = resolvedActor;
                 }
 
-                if (aID == 0x00000007 && (keyStr.rfind("0x", 0) == 0 || keyStr.rfind("0X", 0) == 0)) {
-                    try {
-                        aID = static_cast<RE::FormID>(std::stoul(keyStr.substr(2), nullptr, 16));
-                    } catch (...) { aID = 0x00000007; }
+                if (aID == 0 || aID == 0x00000014) {
+                    aID = 0x00000007;
                 }
 
                 if (actorDataJson.is_object() && actorDataJson.contains("profile")) {
@@ -952,6 +958,12 @@ bool ImportConfigFromString(const std::string& jsonStr) {
                 } else {
                     g_manager.actorProfiles[aID] = DeserializeProfile(actorDataJson);
                 }
+            }
+            if (g_manager.actorProfiles.contains(0x00000014)) {
+                if (!g_manager.actorProfiles.contains(0x00000007) || g_manager.actorProfiles[0x00000007].wheels.empty()) {
+                    g_manager.actorProfiles[0x00000007] = std::move(g_manager.actorProfiles[0x00000014]);
+                }
+                g_manager.actorProfiles.erase(0x00000014);
             }
         } else if (root.contains("wheels")) {
             g_manager.actorProfiles.clear();

@@ -62,19 +62,6 @@ static int SafeGetArmorStats(RE::TESObjectARMO* a_armor, float* a_outRating, flo
     }
 }
 
-static const char* SafeGetArmorFirstFileName(RE::TESObjectARMO* a_armor) {
-    __try {
-        if (!a_armor) return nullptr;
-        if (auto* f = a_armor->GetFile(0)) {
-            if (f && f->fileName && f->fileName[0] != '\0') {
-                return f->fileName;
-            }
-        }
-        return nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
-    }
-}
 
 #endif
 
@@ -131,8 +118,9 @@ void ModCatalogManager::EnsureCatalogIndexed() {
 
     static const CachedModInfo s_defaultMod{ "Skyrim.esm", "skyrim.esm" };
 
-    std::map<std::string, uint32_t> counts;
-    m_modFormIDsMap.clear();
+    std::vector<std::vector<uint32_t>> regularFormIDs(256);
+    std::vector<std::vector<uint32_t>> lightFormIDs(4096);
+    std::vector<uint32_t> defaultFormIDs;
 
     try {
         const auto& armors = dataHandler->GetFormArray<RE::TESObjectARMO>();
@@ -140,47 +128,53 @@ void ModCatalogManager::EnsureCatalogIndexed() {
             const char* name = nullptr;
             uint32_t formID = 0;
             if (SafeProbeArmorRecord(armor, &name, &formID) == 1) {
-                const CachedModInfo* pMod = nullptr;
                 uint8_t modIndex = static_cast<uint8_t>((formID >> 24) & 0xFF);
                 if (modIndex == 0xFE) {
                     uint16_t lightIndex = static_cast<uint16_t>((formID >> 12) & 0x0FFF);
                     if (lightIndex < lightMods.size() && !lightMods[lightIndex].name.empty()) {
-                        pMod = &lightMods[lightIndex];
-                    }
-                } else {
-                    if (modIndex < regularMods.size() && !regularMods[modIndex].name.empty()) {
-                        pMod = &regularMods[modIndex];
-                    }
-                }
-
-                if (!pMod && armor) {
-                    if (const char* fName = SafeGetArmorFirstFileName(armor)) {
-                        std::string modStr(fName);
-                        std::string modLower = modStr;
-                        std::transform(modLower.begin(), modLower.end(), modLower.begin(), ::tolower);
-                        counts[modStr]++;
-                        m_modFormIDsMap[modLower].push_back(formID);
+                        lightFormIDs[lightIndex].push_back(formID);
                         continue;
                     }
+                } else if (modIndex < regularMods.size() && !regularMods[modIndex].name.empty()) {
+                    regularFormIDs[modIndex].push_back(formID);
+                    continue;
                 }
-
-                if (!pMod) pMod = &s_defaultMod;
-
-                counts[pMod->name]++;
-                m_modFormIDsMap[pMod->lower].push_back(formID);
+                defaultFormIDs.push_back(formID);
             }
         }
     } catch (...) {}
 
     m_cachedSummaries = json::array();
-    for (const auto& [mName, cnt] : counts) {
-        if (cnt > 0) {
+    m_modFormIDsMap.clear();
+
+    for (size_t i = 0; i < regularMods.size(); ++i) {
+        if (!regularFormIDs[i].empty() && !regularMods[i].name.empty()) {
             m_cachedSummaries.push_back({
-                {"modName", mName},
-                {"count", cnt}
+                {"modName", regularMods[i].name},
+                {"count", static_cast<uint32_t>(regularFormIDs[i].size())}
             });
+            m_modFormIDsMap[regularMods[i].lower] = std::move(regularFormIDs[i]);
         }
     }
+
+    for (size_t i = 0; i < lightMods.size(); ++i) {
+        if (!lightFormIDs[i].empty() && !lightMods[i].name.empty()) {
+            m_cachedSummaries.push_back({
+                {"modName", lightMods[i].name},
+                {"count", static_cast<uint32_t>(lightFormIDs[i].size())}
+            });
+            m_modFormIDsMap[lightMods[i].lower] = std::move(lightFormIDs[i]);
+        }
+    }
+
+    if (!defaultFormIDs.empty()) {
+        m_cachedSummaries.push_back({
+            {"modName", s_defaultMod.name},
+            {"count", static_cast<uint32_t>(defaultFormIDs.size())}
+        });
+        m_modFormIDsMap[s_defaultMod.lower] = std::move(defaultFormIDs);
+    }
+
     m_catalogIndexed = true;
 #endif
 }

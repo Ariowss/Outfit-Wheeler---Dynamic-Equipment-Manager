@@ -261,6 +261,9 @@ function applyAutoResolutionScale(force) {
         wrapper.style.transform = '';
         wrapper.style.transformOrigin = '';
     }
+    if (typeof loadPanelsLayout === 'function') {
+        loadPanelsLayout();
+    }
 }
 
 function onUiScaleInput(val) {
@@ -475,14 +478,16 @@ function hideAllMenus(e) {
 
 function getElementUnderPoint(x, y) {
     if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
+    const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+    if (scale !== 1.0 && scale > 0) {
+        const elScaled = document.elementFromPoint(x / scale, y / scale);
+        if (elScaled && elScaled !== document.body && elScaled !== document.documentElement) {
+            return elScaled;
+        }
+    }
     let el = document.elementFromPoint(x, y);
     if (!el || el === document.body || el === document.documentElement) {
-        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
         if (scale !== 1.0 && scale > 0) {
-            const elScaled = document.elementFromPoint(x / scale, y / scale);
-            if (elScaled && elScaled !== document.body && elScaled !== document.documentElement) {
-                return elScaled;
-            }
             const elMulti = document.elementFromPoint(x * scale, y * scale);
             if (elMulti && elMulti !== document.body && elMulti !== document.documentElement) {
                 return elMulti;
@@ -516,18 +521,20 @@ function positionContextMenu(menu, x, y) {
     if (posX + menuW > vw - 15) {
         posX = Math.max(15, posX - menuW);
     }
-    if (posY + menuH > vh - 15) {
+    if (posY > (vh / 2) || (posY + menuH > vh - 20)) {
         if (posY - menuH >= 15) {
             posY = posY - menuH;
         } else {
-            posY = Math.max(15, vh - menuH - 15);
+            posY = Math.max(15, vh - menuH - 20);
         }
+    } else {
+        posY = Math.max(15, posY);
     }
 
     posX = Math.max(15, Math.min(posX, Math.max(15, vw - menuW - 15)));
     posY = Math.max(15, Math.min(posY, Math.max(15, vh - menuH - 15)));
 
-    const maxH = Math.max(140, Math.round(vh - posY - 10));
+    const maxH = Math.max(160, Math.round(vh - posY - 15));
     menu.style.maxHeight = maxH + 'px';
     menu.style.overflowY = 'auto';
 
@@ -848,7 +855,13 @@ window.updateActiveWheel = function(argument) {
             titleEl.textContent = `${wName} (${wNum}/${wTot})`;
         }
 
-        selectedSlotIndex = 0;
+        if (data.editMode !== undefined) {
+            currentWheelData.editMode = data.editMode;
+        }
+        const slotsLen = (currentWheelData.slots && currentWheelData.slots.length) ? currentWheelData.slots.length : 0;
+        if (selectedSlotIndex === null || selectedSlotIndex === undefined || selectedSlotIndex >= slotsLen) {
+            selectedSlotIndex = Math.max(0, slotsLen - 1);
+        }
         if (typeof updateWheelUI === 'function') updateWheelUI();
         if (typeof renderSlotsRail === 'function') renderSlotsRail();
         if (typeof renderDrawerDetails === 'function') renderDrawerDetails();
@@ -1259,9 +1272,16 @@ function initGlobalInputHandlers() {
                 slotDragGhostElement = null;
             }
 
-            if (isInsideMenu || safeClosest(e.target, '.modal-card') || safeClosest(e.target, '#panel-settings')) return;
+            let hitTarget = e.target;
+            const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+            if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
+                const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
+                if (elUnder) hitTarget = elUnder;
+            }
 
-            const itemElem = safeClosest(e.target, '.item-row-card, .item-card');
+            if (isInsideMenu || safeClosest(hitTarget, '.modal-card') || safeClosest(hitTarget, '#panel-settings')) return;
+
+            const itemElem = safeClosest(hitTarget, '.item-row-card, .item-card');
             if (itemElem) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1316,7 +1336,7 @@ function initGlobalInputHandlers() {
                 return;
             }
 
-            const slotElem = safeClosest(e.target, '[data-slot-index]');
+            const slotElem = safeClosest(hitTarget, '[data-slot-index]');
             if (slotElem) {
                 const idx = parseInt(slotElem.getAttribute('data-slot-index'), 10);
                 if (!isNaN(idx)) {
@@ -1337,7 +1357,7 @@ function initGlobalInputHandlers() {
                 }
             }
 
-            const panelElem = safeClosest(e.target, '.draggable-panel, #panel-settings, .wheel-center');
+            const panelElem = safeClosest(hitTarget, '.draggable-panel, #panel-settings, .wheel-center');
             if (panelElem) {
                 return;
             }
@@ -1358,7 +1378,7 @@ function initGlobalInputHandlers() {
                 if (typeof showWheelContextMenu === 'function') showWheelContextMenu(clickX, clickY);
                 return;
             } else {
-                if (e.target.id === 'ui-wrapper' || e.target.id === 'wheel-container' || e.target.id === 'wheel-svg' || safeClosest(e.target, '.wheel-center')) {
+                if (hitTarget.id === 'ui-wrapper' || hitTarget.id === 'wheel-container' || hitTarget.id === 'wheel-svg' || safeClosest(hitTarget, '.wheel-center')) {
                     e.preventDefault();
                     e.stopPropagation();
 
@@ -1675,9 +1695,13 @@ function addSlot() {
         if (typeof renderSlotsRail === 'function') renderSlotsRail();
         if (typeof renderDrawerDetails === 'function') renderDrawerDetails();
 
+        if (selectedSlotIndex === null || selectedSlotIndex === undefined || selectedSlotIndex < 0) {
+            selectedSlotIndex = newIndex;
+        }
         if (typeof window.AddSlot === 'function') {
             window.AddSlot(JSON.stringify({
                 editMode: true,
+                wheelIndex: currentWheelData.wheelIndex,
                 contextTag: activeWheelContextFilter && activeWheelContextFilter !== 'ALL' ? activeWheelContextFilter : ""
             }));
         }
@@ -1773,8 +1797,9 @@ function loadPanelsLayout() {
         localStorage.removeItem('outfit_wheeler_panel_layout_v3');
         localStorage.removeItem('outfit_wheeler_panel_layout_v4');
         const raw = localStorage.getItem('outfit_wheeler_panel_layout_v5');
-        const screenW = window.innerWidth || 1920;
-        const screenH = window.innerHeight || 1080;
+        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+        const screenW = (window.innerWidth || 1920) / scale;
+        const screenH = (window.innerHeight || 1080) / scale;
 
         const panelIds = ['panel-inventory', 'right-dock-container'];
         panelIds.forEach(id => {
@@ -1801,7 +1826,7 @@ function loadPanelsLayout() {
                 const el = document.getElementById(id);
                 if (el && data && isFinite(data.left) && isFinite(data.top) && isFinite(data.width) && isFinite(data.height)) {
                     if (id === 'right-dock-container') {
-                        if (data.width < 440 || data.left < 340 || (data.left + 440 > screenW + 50)) {
+                        if (data.width < 440 || data.left < 340 || (data.left + 440 > screenW)) {
                             el.style.position = 'fixed';
                             el.style.right = '16px';
                             el.style.left = 'auto';
@@ -1983,6 +2008,20 @@ function initCameraOrbitAndControls() {
         }
     });
 
+    window.addEventListener('wheel', (e) => {
+        if (!isEditModeActive()) return;
+        if (typeof isClassicEditMode === 'function' && isClassicEditMode()) return;
+        if (safeClosest(e.target, '.glass-panel, .panel-body-scrollable, .slots-rail-list, .custom-sort-list, .item-transfer-targets-container, #panel-inventory, #right-dock-container, #panel-settings, .fullscreen-modal-backdrop, .context-menu-popup, #top-follower-bar, #studio-pose-bar')) return;
+
+        let rawDelta = (typeof e.deltaY === 'number' && e.deltaY !== 0) ? e.deltaY : (e.wheelDelta ? -e.wheelDelta : (e.detail ? e.detail * 40 : 0));
+        if (!rawDelta) return;
+        e.preventDefault();
+        const zoomDelta = rawDelta > 0 ? 0.08 : -0.08;
+        if (typeof window.ZoomCamera === 'function') {
+            window.ZoomCamera(JSON.stringify({ delta: zoomDelta }));
+        }
+    }, { passive: false });
+
     window.addEventListener('keydown', (e) => {
         if (!isEditModeActive()) return;
         if (typeof isClassicEditMode === 'function' && isClassicEditMode()) return;
@@ -1996,6 +2035,15 @@ function initCameraOrbitAndControls() {
         else if (key === 'd') moveX = 1;
         else if (key === 'w') moveY = 1;
         else if (key === 's') moveY = -1;
+        else if (key === 'q' || key === 'pageup') {
+            if (typeof window.ZoomCamera === 'function') {
+                window.ZoomCamera(JSON.stringify({ delta: -0.08 }));
+            }
+        } else if (key === 'e' || key === 'pagedown') {
+            if (typeof window.ZoomCamera === 'function') {
+                window.ZoomCamera(JSON.stringify({ delta: 0.08 }));
+            }
+        }
 
         if ((moveX !== 0 || moveY !== 0) && typeof window.PanCamera === 'function') {
             window.PanCamera(JSON.stringify({ moveX: moveX, moveY: moveY }));
@@ -2593,8 +2641,9 @@ function initCustomItemDragDrop() {
             }
 
             if (isItemDragging && dragGhostElement) {
-                dragGhostElement.style.left = (e.clientX + 12) + 'px';
-                dragGhostElement.style.top = (e.clientY + 12) + 'px';
+                const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+                dragGhostElement.style.left = ((e.clientX / scale) + 12) + 'px';
+                dragGhostElement.style.top = ((e.clientY / scale) + 12) + 'px';
 
                 document.querySelectorAll('.drag-hover-target').forEach(el => el.classList.remove('drag-hover-target'));
 
@@ -2634,8 +2683,9 @@ function initCustomItemDragDrop() {
             }
 
             if (isSlotDragging && slotDragGhostElement) {
-                slotDragGhostElement.style.left = (e.clientX + 12) + 'px';
-                slotDragGhostElement.style.top = (e.clientY + 12) + 'px';
+                const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+                slotDragGhostElement.style.left = ((e.clientX / scale) + 12) + 'px';
+                slotDragGhostElement.style.top = ((e.clientY / scale) + 12) + 'px';
 
                 document.querySelectorAll('.slot-drop-hover').forEach(el => el.classList.remove('slot-drop-hover'));
 
@@ -3043,7 +3093,7 @@ function getInventorySourcesList() {
         }
     });
 
-    sources.push({ id: "CLOUD", type: "CLOUD", name: "📦 Wardrobe Chest" });
+    sources.push({ id: "CLOUD", type: "CLOUD", name: "Wardrobe Chest" });
     sources.push({ id: "MODEX", type: "MODEX", name: "🌐 Mod Explorer" });
     return sources;
 }
@@ -3122,14 +3172,30 @@ function matchesInventorySearch(item, query) {
     const category = (item.category || '').toLowerCase();
     const armorClass = (item.armorClass || '').toLowerCase();
     const modName = (item.modName || item.plugin || item.pluginName || '').toLowerCase();
-    const cleanMod = modName.replace(/\.(esp|esm|esl)$/i, '').replace(/[_\-\.]+/g, ' ').trim();
+    const cleanMod = modName.replace(/\.(esp|esm|esl)$/i, '').replace(/[\[\]\(\)_\-\.]+/g, ' ').trim();
 
     const fullItemText = name + ' ' + customName + ' ' + type + ' ' + category + ' ' + armorClass + ' ' + modName + ' ' + cleanMod;
 
-    const tokens = q.replace(/[_\-\.]+/g, ' ').split(/\s+/).filter(t => t.length > 0);
+    const tokens = q.replace(/[\[\]\(\)_\-\.]+/g, ' ').split(/\s+/).filter(t => t.length > 0);
     if (tokens.length === 0) return true;
 
     return tokens.every(token => fullItemText.includes(token));
+}
+
+var inventorySearchTimer = null;
+function onInventorySearchInput(val) {
+    if (inventorySearchTimer) {
+        clearTimeout(inventorySearchTimer);
+        inventorySearchTimer = null;
+    }
+    const clean = (val || '').trim();
+    if (!clean) {
+        handleInventorySearch('');
+        return;
+    }
+    inventorySearchTimer = setTimeout(() => {
+        handleInventorySearch(val);
+    }, 180);
 }
 
 function handleInventorySearch(val) {
@@ -3138,6 +3204,10 @@ function handleInventorySearch(val) {
 }
 
 function clearInventorySearch() {
+    if (inventorySearchTimer) {
+        clearTimeout(inventorySearchTimer);
+        inventorySearchTimer = null;
+    }
     const inp = document.getElementById('inventory-search');
     if (inp) inp.value = '';
     inventorySearchQuery = '';
@@ -4015,8 +4085,15 @@ function createInventoryItemElement(item, srcUpper) {
     }
 
     card.addEventListener('mousedown', (e) => {
+        let actualItem = item;
+        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+        if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
+            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
+            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
+            if (hitCard && hitCard._item) actualItem = hitCard._item;
+        }
         if (e.button === 0) {
-            activeDraggedItem = item;
+            activeDraggedItem = actualItem;
             isItemDragging = false;
             dragItemStartX = e.clientX;
             dragItemStartY = e.clientY;
@@ -4031,8 +4108,15 @@ function createInventoryItemElement(item, srcUpper) {
     });
 
     card.onpointerenter = () => inspectItem(item);
-    card.onclick = () => {
-        inspectItem(item);
+    card.onclick = (e) => {
+        let actualItem = item;
+        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+        if (e && scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
+            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
+            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
+            if (hitCard && hitCard._item) actualItem = hitCard._item;
+        }
+        inspectItem(actualItem);
         const wasEquipped = !!item.equipped;
         const newEquipped = !wasEquipped;
         item.equipped = newEquipped;
@@ -4126,8 +4210,15 @@ function createInventoryItemElement(item, srcUpper) {
     card.oncontextmenu = (e) => {
         e.preventDefault();
         e.stopPropagation();
+        let actualItem = item;
+        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
+        if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
+            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
+            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
+            if (hitCard && hitCard._item) actualItem = hitCard._item;
+        }
         if (typeof showItemContextMenu === 'function') {
-            showItemContextMenu(e.clientX, e.clientY, item);
+            showItemContextMenu(e.clientX, e.clientY, actualItem);
         }
     };
 
@@ -4354,13 +4445,15 @@ function renderInventoryList(isChunkAppend) {
             const hasAnyState = (expandedInventoryMods.size > 0 || collapsedInventoryMods.size > 0);
             const fragment = document.createDocumentFragment();
             let expandedCount = 0;
-            for (let i = 0; i < summariesToRender.length; ++i) {
+            const maxSearchRender = (inventorySearchQuery && inventorySearchQuery.length > 0) ? 60 : summariesToRender.length;
+            const renderLimit = Math.min(summariesToRender.length, maxSearchRender);
+            for (let i = 0; i < renderLimit; ++i) {
                 const summary = summariesToRender[i];
                 const modName = summary.modName || 'Skyrim.esm';
                 const count = summary.count || 0;
                 let isExpanded = false;
                 if (inventorySearchQuery && inventorySearchQuery.trim().length > 0) {
-                    isExpanded = (i < 12);
+                    isExpanded = (summariesToRender.length <= 2);
                 } else if (hasAnyState) {
                     isExpanded = expandedInventoryMods.has(modName);
                 } else {
@@ -4382,7 +4475,7 @@ function renderInventoryList(isChunkAppend) {
 
                 const iconSpan = document.createElement('span');
                 iconSpan.className = 'mod-icon';
-                iconSpan.innerText = '📦';
+                iconSpan.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>';
 
                 const nameSpan = document.createElement('span');
                 nameSpan.className = 'mod-name';
@@ -4431,6 +4524,13 @@ function renderInventoryList(isChunkAppend) {
                 section.appendChild(gridContainer);
                 fragment.appendChild(section);
             }
+            if (summariesToRender.length > renderLimit) {
+                const moreBanner = document.createElement('div');
+                moreBanner.className = 'mod-catalog-more-banner';
+                moreBanner.style.cssText = 'padding:14px; text-align:center; font-size:11px; color:#94a3b8; letter-spacing:0.02em;';
+                moreBanner.innerText = 'Showing top ' + renderLimit + ' of ' + summariesToRender.length + ' mods. Type more letters to narrow results.';
+                fragment.appendChild(moreBanner);
+            }
             grid.appendChild(fragment);
         } else {
             const groups = {};
@@ -4474,7 +4574,7 @@ function renderInventoryList(isChunkAppend) {
 
                 const iconSpan = document.createElement('span');
                 iconSpan.className = 'mod-icon';
-                iconSpan.innerText = '📦';
+                iconSpan.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>';
 
                 const nameSpan = document.createElement('span');
                 nameSpan.className = 'mod-name';
@@ -4655,7 +4755,7 @@ function showItemContextMenu(x, y, item) {
 
         const btnStash = document.createElement('div');
         btnStash.className = 'ctx-item';
-        btnStash.innerHTML = '<span>📦 Send to Wardrobe Chest</span>';
+        btnStash.innerHTML = '<span>Send to Wardrobe Chest</span>';
         btnStash.onclick = (e) => {
             e.preventDefault();
             e.stopPropagation();
