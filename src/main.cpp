@@ -83,17 +83,6 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
             if (cam && player) {
                 cam->cameraTarget = player->GetHandle();
             }
-            auto controlMap = RE::ControlMap::GetSingleton();
-            if (controlMap) {
-                controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
-            }
-            auto pc = RE::PlayerControls::GetSingleton();
-            if (pc) {
-                pc->blockPlayerInput = false;
-                if (pc->attackBlockHandler) pc->attackBlockHandler->SetInputEventHandlingEnabled(true);
-                if (pc->readyWeaponHandler) pc->readyWeaponHandler->SetInputEventHandlingEnabled(true);
-            }
-            SetCameraInputHandlingEnabled(true);
         });
     } else if (message->type == SKSE::MessagingInterface::kPostLoadGame || message->type == SKSE::MessagingInterface::kNewGame) {
         LoadINI();
@@ -117,22 +106,6 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
             if (cam && player) {
                 cam->cameraTarget = player->GetHandle();
             }
-            if (player) {
-                SetActorRestrainedAndDontMove(player, false);
-                player->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
-                player->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kMovementBlocked);
-            }
-            auto controlMap = RE::ControlMap::GetSingleton();
-            if (controlMap) {
-                controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
-            }
-            auto pc = RE::PlayerControls::GetSingleton();
-            if (pc) {
-                pc->blockPlayerInput = false;
-                if (pc->attackBlockHandler) pc->attackBlockHandler->SetInputEventHandlingEnabled(true);
-                if (pc->readyWeaponHandler) pc->readyWeaponHandler->SetInputEventHandlingEnabled(true);
-            }
-            SetCameraInputHandlingEnabled(true);
         });
     } else if (message->type == SKSE::MessagingInterface::kSaveGame) {
         SanitizeWardrobeContainer();

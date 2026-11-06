@@ -94,10 +94,7 @@ void ExecutionQueue::RegisterEventsInternal() {
     scriptSource->AddEventSink<RE::TESCellFullyLoadedEvent>(this);
     ui->AddEventSink<RE::MenuOpenCloseEvent>(this);
 
-    auto* cellEventSource = player->AsBGSActorCellEventSource();
-    if (cellEventSource) {
-        cellEventSource->AddEventSink(this);
-    }
+    // ponytail: player->AsBGSActorCellEventSource() omitted (broken offset in 1.7.104+; covered by TESCellFullyLoadedEvent)
 
     g_eventsRegistered.store(true, std::memory_order_release);
 
@@ -349,11 +346,6 @@ RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::TESCombatEvent* 
     return RE::BSEventNotifyControl::kContinue;
 }
 
-RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::BGSActorCellEvent* a_event, RE::BSTEventSource<RE::BGSActorCellEvent>*) {
-    if (!a_event) return RE::BSEventNotifyControl::kContinue;
-    EvaluateAndQueueChange(false);
-    return RE::BSEventNotifyControl::kContinue;
-}
 
 RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::TESActorLocationChangeEvent* a_event, RE::BSTEventSource<RE::TESActorLocationChangeEvent>*) {
     if (!a_event || !a_event->actor || !a_event->actor->IsPlayerRef()) {
@@ -640,8 +632,8 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
                 return;
             }
 
-            PerformOutfitSwap(targetActorPtr.get(), equipManager, targetItems);
             manager->RecordOutfitEquipped(actorID, targetID, 0);
+            PerformOutfitSwap(targetActorPtr.get(), equipManager, targetItems);
         });
     }
 }

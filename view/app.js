@@ -478,21 +478,9 @@ function hideAllMenus(e) {
 
 function getElementUnderPoint(x, y) {
     if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
-    const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
-    if (scale !== 1.0 && scale > 0) {
-        const elScaled = document.elementFromPoint(x / scale, y / scale);
-        if (elScaled && elScaled !== document.body && elScaled !== document.documentElement) {
-            return elScaled;
-        }
-    }
     let el = document.elementFromPoint(x, y);
     if (!el || el === document.body || el === document.documentElement) {
-        if (scale !== 1.0 && scale > 0) {
-            const elMulti = document.elementFromPoint(x * scale, y * scale);
-            if (elMulti && elMulti !== document.body && elMulti !== document.documentElement) {
-                return elMulti;
-            }
-        }
+        return null;
     }
     return el;
 }
@@ -1272,12 +1260,7 @@ function initGlobalInputHandlers() {
                 slotDragGhostElement = null;
             }
 
-            let hitTarget = e.target;
-            const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
-            if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
-                const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
-                if (elUnder) hitTarget = elUnder;
-            }
+            const hitTarget = e.target;
 
             if (isInsideMenu || safeClosest(hitTarget, '.modal-card') || safeClosest(hitTarget, '#panel-settings')) return;
 
@@ -2647,18 +2630,42 @@ function initCustomItemDragDrop() {
 
                 document.querySelectorAll('.drag-hover-target').forEach(el => el.classList.remove('drag-hover-target'));
 
+                let targetSlotCard = null;
+                let targetSlicePath = null;
+                let targetLabel = null;
+                let targetInspector = null;
+
                 const elemBelow = getElementUnderPoint(e.clientX, e.clientY);
                 if (elemBelow) {
-                    const targetSlotCard = safeClosest(elemBelow, '.vertical-slot-card');
-                    const targetSlicePath = safeClosest(elemBelow, '.slice-path');
-                    const targetLabel = safeClosest(elemBelow, '.wheel-slot-label');
-                    const targetInspector = safeClosest(elemBelow, '#panel-slot-details, #right-dock-container, #panel-slots-rail');
-
-                    if (targetSlotCard) targetSlotCard.classList.add('drag-hover-target');
-                    else if (targetSlicePath) targetSlicePath.classList.add('drag-hover-target');
-                    else if (targetLabel) targetLabel.classList.add('drag-hover-target');
-                    else if (targetInspector) targetInspector.classList.add('drag-hover-target');
+                    targetSlotCard = safeClosest(elemBelow, '.vertical-slot-card');
+                    targetSlicePath = safeClosest(elemBelow, '.slice-path');
+                    targetLabel = safeClosest(elemBelow, '.wheel-slot-label');
+                    targetInspector = safeClosest(elemBelow, '#panel-slot-details, #right-dock-container, #panel-slots-rail');
                 }
+
+                if (!targetSlotCard && !targetSlicePath && !targetLabel && !targetInspector) {
+                    const dock = document.getElementById('right-dock-container');
+                    if (dock && typeof dock.getBoundingClientRect === 'function') {
+                        const r = dock.getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+                            targetInspector = dock;
+                            const cards = dock.querySelectorAll('.vertical-slot-card');
+                            for (let i = 0; i < cards.length; ++i) {
+                                const cr = cards[i].getBoundingClientRect();
+                                if (e.clientX >= cr.left && e.clientX <= cr.right && e.clientY >= cr.top && e.clientY <= cr.bottom) {
+                                    targetSlotCard = cards[i];
+                                    targetInspector = null;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (targetSlotCard) targetSlotCard.classList.add('drag-hover-target');
+                else if (targetSlicePath) targetSlicePath.classList.add('drag-hover-target');
+                else if (targetLabel) targetLabel.classList.add('drag-hover-target');
+                else if (targetInspector) targetInspector.classList.add('drag-hover-target');
             }
         }
 
@@ -2689,12 +2696,23 @@ function initCustomItemDragDrop() {
 
                 document.querySelectorAll('.slot-drop-hover').forEach(el => el.classList.remove('slot-drop-hover'));
 
+                let targetCard = null;
                 const elemBelow = getElementUnderPoint(e.clientX, e.clientY);
                 if (elemBelow) {
-                    const targetCard = safeClosest(elemBelow, '.vertical-slot-card');
-                    if (targetCard) {
-                        targetCard.classList.add('slot-drop-hover');
+                    targetCard = safeClosest(elemBelow, '.vertical-slot-card');
+                }
+                if (!targetCard) {
+                    const cards = document.querySelectorAll('.vertical-slot-card');
+                    for (let i = 0; i < cards.length; ++i) {
+                        const r = cards[i].getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+                            targetCard = cards[i];
+                            break;
+                        }
                     }
+                }
+                if (targetCard) {
+                    targetCard.classList.add('slot-drop-hover');
                 }
             }
         }
@@ -2703,15 +2721,40 @@ function initCustomItemDragDrop() {
     window.addEventListener('mouseup', (e) => {
         if (activeDraggedItem) {
             if (isItemDragging) {
+                let targetSlotCard = null;
+                let targetSlicePath = null;
+                let targetLabel = null;
+                let targetInspector = null;
+
                 const elemBelow = getElementUnderPoint(e.clientX, e.clientY);
                 if (elemBelow) {
-                    const targetSlotCard = safeClosest(elemBelow, '.vertical-slot-card');
-                    const targetSlicePath = safeClosest(elemBelow, '.slice-path');
-                    const targetLabel = safeClosest(elemBelow, '.wheel-slot-label');
-                    const targetInspector = safeClosest(elemBelow, '#panel-slot-details, #right-dock-container, #panel-slots-rail');
+                    targetSlotCard = safeClosest(elemBelow, '.vertical-slot-card');
+                    targetSlicePath = safeClosest(elemBelow, '.slice-path');
+                    targetLabel = safeClosest(elemBelow, '.wheel-slot-label');
+                    targetInspector = safeClosest(elemBelow, '#panel-slot-details, #right-dock-container, #panel-slots-rail');
+                }
 
-                    let targetSlotIdx = selectedSlotIndex;
-                    let foundTarget = false;
+                if (!targetSlotCard && !targetSlicePath && !targetLabel && !targetInspector) {
+                    const dock = document.getElementById('right-dock-container');
+                    if (dock && typeof dock.getBoundingClientRect === 'function') {
+                        const r = dock.getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+                            targetInspector = dock;
+                            const cards = dock.querySelectorAll('.vertical-slot-card');
+                            for (let i = 0; i < cards.length; ++i) {
+                                const cr = cards[i].getBoundingClientRect();
+                                if (e.clientX >= cr.left && e.clientX <= cr.right && e.clientY >= cr.top && e.clientY <= cr.bottom) {
+                                    targetSlotCard = cards[i];
+                                    targetInspector = null;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let targetSlotIdx = selectedSlotIndex;
+                let foundTarget = false;
 
                     if (targetSlotCard) {
                         const idx = parseInt(targetSlotCard.getAttribute('data-slot-index'), 10);
@@ -2800,7 +2843,6 @@ function initCustomItemDragDrop() {
                             showSaveToast('Added ' + activeDraggedItem.name + ' to Slot ' + (targetSlotIdx + 1));
                         }
                     }
-                }
             }
 
             document.querySelectorAll('.drag-hover-target').forEach(el => el.classList.remove('drag-hover-target'));
@@ -2814,10 +2856,22 @@ function initCustomItemDragDrop() {
 
         if (activeDraggedSlotIndex !== null) {
             if (isSlotDragging) {
+                let targetCard = null;
                 const elemBelow = getElementUnderPoint(e.clientX, e.clientY);
                 if (elemBelow) {
-                    const targetCard = safeClosest(elemBelow, '.vertical-slot-card');
-                    if (targetCard) {
+                    targetCard = safeClosest(elemBelow, '.vertical-slot-card');
+                }
+                if (!targetCard) {
+                    const cards = document.querySelectorAll('.vertical-slot-card');
+                    for (let i = 0; i < cards.length; ++i) {
+                        const r = cards[i].getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+                            targetCard = cards[i];
+                            break;
+                        }
+                    }
+                }
+                if (targetCard) {
                         const targetIdx = parseInt(targetCard.getAttribute('data-slot-index'), 10);
                         if (!isNaN(targetIdx) && targetIdx !== activeDraggedSlotIndex && currentWheelData && currentWheelData.slots) {
                             const fromIdx = activeDraggedSlotIndex;
@@ -2843,7 +2897,6 @@ function initCustomItemDragDrop() {
                             showSaveToast("Slot Moved to Position " + (toIdx + 1));
                         }
                     }
-                }
             }
 
             document.querySelectorAll('.slot-drop-hover').forEach(el => el.classList.remove('slot-drop-hover'));
@@ -4086,12 +4139,6 @@ function createInventoryItemElement(item, srcUpper) {
 
     card.addEventListener('mousedown', (e) => {
         let actualItem = item;
-        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
-        if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
-            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
-            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
-            if (hitCard && hitCard._item) actualItem = hitCard._item;
-        }
         if (e.button === 0) {
             activeDraggedItem = actualItem;
             isItemDragging = false;
@@ -4110,12 +4157,6 @@ function createInventoryItemElement(item, srcUpper) {
     card.onpointerenter = () => inspectItem(item);
     card.onclick = (e) => {
         let actualItem = item;
-        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
-        if (e && scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
-            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
-            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
-            if (hitCard && hitCard._item) actualItem = hitCard._item;
-        }
         inspectItem(actualItem);
         const wasEquipped = !!item.equipped;
         const newEquipped = !wasEquipped;
@@ -4211,12 +4252,6 @@ function createInventoryItemElement(item, srcUpper) {
         e.preventDefault();
         e.stopPropagation();
         let actualItem = item;
-        const scale = (typeof getUiScale === 'function') ? (getUiScale() || 1.0) : 1.0;
-        if (scale !== 1.0 && scale > 0 && typeof document.elementFromPoint === 'function') {
-            const elUnder = document.elementFromPoint(e.clientX / scale, e.clientY / scale);
-            const hitCard = safeClosest(elUnder, '.item-card, .item-row-card');
-            if (hitCard && hitCard._item) actualItem = hitCard._item;
-        }
         if (typeof showItemContextMenu === 'function') {
             showItemContextMenu(e.clientX, e.clientY, actualItem);
         }

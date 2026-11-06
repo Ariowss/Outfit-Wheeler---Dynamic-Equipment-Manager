@@ -90,7 +90,7 @@ static RE::TESObjectREFR* ResolveContainerFromSourceString(const std::string& sr
 
 void SetActorRestrainedAndDontMove(RE::Actor* a_actor, bool a_enable) {
     if (!a_actor) return;
-    if (a_enable && (a_actor->IsPlayerRef() || a_actor->GetFormID() == 0x00000007 || a_actor->GetFormID() == 0x00000014)) {
+    if (a_actor->IsPlayerRef() || a_actor->GetFormID() == 0x00000007 || a_actor->GetFormID() == 0x00000014) {
         return;
     }
 

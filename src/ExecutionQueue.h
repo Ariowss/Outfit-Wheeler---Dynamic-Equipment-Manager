@@ -15,7 +15,6 @@ extern std::atomic<uint64_t> g_gameSessionGeneration;
 extern std::atomic<uint64_t> g_outfitTaskGeneration;
 
 class ExecutionQueue : public RE::BSTEventSink<RE::TESCombatEvent>,
-                       public RE::BSTEventSink<RE::BGSActorCellEvent>,
                        public RE::BSTEventSink<RE::TESActorLocationChangeEvent>,
                        public RE::BSTEventSink<RE::TESCellFullyLoadedEvent>,
                        public RE::BSTEventSink<RE::MenuOpenCloseEvent> {
@@ -37,7 +36,6 @@ public:
     void Update();
 
     RE::BSEventNotifyControl ProcessEvent(const RE::TESCombatEvent* a_event, RE::BSTEventSource<RE::TESCombatEvent>*) override;
-    RE::BSEventNotifyControl ProcessEvent(const RE::BGSActorCellEvent* a_event, RE::BSTEventSource<RE::BGSActorCellEvent>*) override;
     RE::BSEventNotifyControl ProcessEvent(const RE::TESActorLocationChangeEvent* a_event, RE::BSTEventSource<RE::TESActorLocationChangeEvent>*) override;
     RE::BSEventNotifyControl ProcessEvent(const RE::TESCellFullyLoadedEvent* a_event, RE::BSTEventSource<RE::TESCellFullyLoadedEvent>*) override;
     RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;

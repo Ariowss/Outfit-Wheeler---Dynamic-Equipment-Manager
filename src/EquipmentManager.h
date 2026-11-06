@@ -3,6 +3,7 @@
 #include "OutfitManager.h"
 #include <RE/Skyrim.h>
 #include <vector>
+#include <unordered_set>
 
 struct InventoryWornEntry {
     RE::TESForm* object{ nullptr };
@@ -23,7 +24,7 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<OutfitItem>& targetItems);
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<RE::FormID>& targetItemIDs);
 
-void AutoStashInactiveSlotItems(RE::Actor* a_actor);
+void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs = nullptr);
 void SanitizeWardrobeContainer();
 
 void SaveOutfitToSlotImpl(size_t wheelIdx, size_t slotIdx);

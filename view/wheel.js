@@ -401,11 +401,20 @@ function updateWheelUI() {
                 e.preventDefault();
                 e.stopPropagation();
             }
-            if (isEditModeActive()) {
-                selectedSlotIndex = realSlotIndex;
-                if (typeof showSlotContextMenu === 'function') {
-                    showSlotContextMenu(e ? e.clientX : 0, e ? e.clientY : 0, realSlotIndex);
-                }
+            selectedSlotIndex = realSlotIndex;
+            if (typeof showSlotContextMenu === 'function') {
+                showSlotContextMenu(e ? e.clientX : 0, e ? e.clientY : 0, realSlotIndex);
+            }
+        };
+
+        pathEl.ondblclick = (e) => {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            selectedSlotIndex = realSlotIndex;
+            if (typeof ctxRenameSlot === 'function') {
+                ctxRenameSlot(e);
             }
         };
 
@@ -449,11 +458,20 @@ function updateWheelUI() {
                 e.preventDefault();
                 e.stopPropagation();
             }
-            if (isEditModeActive()) {
-                selectedSlotIndex = realSlotIndex;
-                if (typeof showSlotContextMenu === 'function') {
-                    showSlotContextMenu(e ? e.clientX : 0, e ? e.clientY : 0, realSlotIndex);
-                }
+            selectedSlotIndex = realSlotIndex;
+            if (typeof showSlotContextMenu === 'function') {
+                showSlotContextMenu(e ? e.clientX : 0, e ? e.clientY : 0, realSlotIndex);
+            }
+        };
+
+        labelEl.ondblclick = (e) => {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            selectedSlotIndex = realSlotIndex;
+            if (typeof ctxRenameSlot === 'function') {
+                ctxRenameSlot(e);
             }
         };
 

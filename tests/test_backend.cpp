@@ -1061,6 +1061,41 @@ static void TestModCatalogIndexingAndSpawning() {
     TEST_ASSERT(spawnValid == true);
 }
 
+void TestAddressLibraryFormat5Decoding() {
+    std::string testBin = "tests_versionlib-1-7-99-0.bin";
+    if (!std::filesystem::exists(testBin)) return;
+
+    std::ifstream file(testBin, std::ios::binary);
+    TEST_ASSERT(file.is_open());
+
+    int32_t format = 0;
+    file.read(reinterpret_cast<char*>(&format), sizeof(format));
+    TEST_ASSERT(format == 5);
+
+    uint32_t version[4] = { 0 };
+    file.read(reinterpret_cast<char*>(version), sizeof(version));
+    TEST_ASSERT(version[0] == 1 && version[1] == 7 && version[2] == 99 && version[3] == 0);
+
+    char name[64] = { 0 };
+    file.read(name, sizeof(name));
+    TEST_ASSERT(std::string(name).find("SkyrimSE.exe") != std::string::npos);
+
+    int32_t pointerSize = 0, dataFormat = 0, offsetCount = 0;
+    file.read(reinterpret_cast<char*>(&pointerSize), sizeof(pointerSize));
+    file.read(reinterpret_cast<char*>(&dataFormat), sizeof(dataFormat));
+    file.read(reinterpret_cast<char*>(&offsetCount), sizeof(offsetCount));
+
+    TEST_ASSERT(pointerSize == 8);
+    TEST_ASSERT(dataFormat == 0);
+    TEST_ASSERT(offsetCount > 12000);
+
+    std::vector<uint32_t> offsets(offsetCount);
+    file.read(reinterpret_cast<char*>(offsets.data()), offsetCount * sizeof(uint32_t));
+
+    TEST_ASSERT(offsets[1] == 0x1022);
+    TEST_ASSERT(offsets[11483] == 0x155260);
+}
+
 int main() {
     std::cout << "========================================" << std::endl;
     std::cout << "Outfit Wheeler - Backend Test Suite" << std::endl;
@@ -1082,6 +1117,7 @@ int main() {
     RUN_TEST("14. Standalone 3D Thumbnail Disk Cache & WIC PNG Encoding", TestThumbnailDiskCacheAndPngEncoding);
     RUN_TEST("15. Ghost Item Persistence, Fallback Load Paths & Auto .bak Backup", TestNonDestructiveGhostItemPersistenceAndAutoBackup);
     RUN_TEST("16. Mod Catalog Indexing, Summary Grouping and Spawning Logic", TestModCatalogIndexingAndSpawning);
+    RUN_TEST("17. Address Library Format 5 (AE 1.7.99 / 1.7.104) Decoding & Dense Offset Lookup", TestAddressLibraryFormat5Decoding);
 
     std::cout << "========================================" << std::endl;
     std::cout << "Backend Test Results: " << g_passedTests << " / " << g_totalTests << " Passed" << std::endl;
