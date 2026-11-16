@@ -181,6 +181,7 @@ void SyncWheelOutfitsToAdaptiveWardrobe() {
                     ao.items = slot.outfit->items;
                     ao.preferenceStars = slot.outfit->preferenceStars;
                     ao.controlState = slot.outfit->controlState;
+                    ao.isAddon = slot.outfit->isAddon;
                     ao.dynamicVars.usageCount = slot.outfit->usageCount;
                     ao.dynamicVars.lastWornTimestamp = static_cast<uint32_t>(slot.outfit->lastWornTimestamp);
 

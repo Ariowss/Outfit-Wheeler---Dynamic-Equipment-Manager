@@ -832,6 +832,98 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
     AutoStashInactiveSlotItems(targetActor, &finalWornIDs);
 }
 
+void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<OutfitItem>& targetItems) {
+    if (!targetActor || !equipManager || !targetActor->Is3DLoaded() || targetActor->IsDead()) return;
+
+    auto actorState = targetActor->AsActorState();
+    if (actorState && (actorState->IsBleedingOut() || targetActor->IsInKillMove())) {
+        return;
+    }
+
+    auto* wardrobe = GetWardrobeContainer();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    auto currentlyWornEntries = GetEquippedInventoryEntries(targetActor);
+
+    if (wardrobe) {
+        auto wardrobeInv = wardrobe->GetInventory();
+        for (const auto& itm : targetItems) {
+            auto* form = RE::TESForm::LookupByID(itm.formID);
+            if (!form || !IsPureApparel(form)) continue;
+            auto* boundObj = form->As<RE::TESBoundObject>();
+            if (!boundObj) continue;
+
+            auto it = wardrobeInv.find(boundObj);
+            if (it != wardrobeInv.end() && it->second.first > 0) {
+                RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), itm, boundObj);
+                if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
+                SafeRemoveItem(wardrobe, boundObj, 1, xList, targetActor);
+                it->second.first--;
+            }
+        }
+    }
+
+    if (targetActor != player && player) {
+        auto playerInv = player->GetInventory();
+        auto targetInv = targetActor->GetInventory();
+        for (const auto& itm : targetItems) {
+            auto* form = RE::TESForm::LookupByID(itm.formID);
+            if (!form || !IsPureApparel(form)) continue;
+            auto* boundObj = form->As<RE::TESBoundObject>();
+            if (!boundObj) continue;
+
+            auto targetIt = targetInv.find(boundObj);
+            bool targetHasDesired = targetIt != targetInv.end() && targetIt->second.first > 0;
+            if (targetHasDesired && RequiresSpecificExtraList(itm, boundObj)) {
+                targetHasDesired = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
+            }
+            if (!targetHasDesired) {
+                auto playerIt = playerInv.find(boundObj);
+                if (playerIt != playerInv.end() && playerIt->second.first > 0) {
+                    RE::ExtraDataList* xList = FindBestMatchingExtraList(playerIt->second.second.get(), itm, boundObj);
+                    if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
+                    SafeRemoveItem(player, boundObj, 1, xList, targetActor);
+                    playerIt->second.first--;
+                }
+            }
+        }
+    }
+
+    auto freshInventory = targetActor->GetInventory();
+    for (const auto& itm : targetItems) {
+        auto* form = RE::TESForm::LookupByID(itm.formID);
+        if (!form || !IsPureApparel(form)) continue;
+
+        auto* boundObj = form->As<RE::TESBoundObject>();
+        if (!boundObj) continue;
+
+        auto it = freshInventory.find(boundObj);
+        if (it != freshInventory.end() && it->second.first > 0) {
+            auto* entryData = it->second.second.get();
+            RE::ExtraDataList* targetExtra = FindBestMatchingExtraList(entryData, itm, boundObj);
+            if (itm.enchantmentID != 0 && !targetExtra) {
+                auto* baseEnch = GetTrueItemEnchantment(nullptr, boundObj);
+                if (!baseEnch || baseEnch->GetFormID() != itm.enchantmentID) {
+                    SKSE::log::warn("PerformAddonOverlayEquip: Custom enchanted item {:08X} not found with extra data, equipping base instance", itm.formID);
+                }
+            }
+            const RE::BGSEquipSlot* targetSlot = nullptr;
+            if (itm.isWornLeft) {
+                targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F44); // LeftHand
+            }
+            SafeEquipObject(equipManager, targetActor, boundObj, targetExtra, targetSlot);
+        }
+    }
+
+    std::unordered_set<RE::FormID> knownWornIDs;
+    for (const auto& entry : currentlyWornEntries) {
+        if (entry.object) knownWornIDs.insert(entry.object->GetFormID());
+    }
+    for (const auto& itm : targetItems) {
+        if (itm.formID != 0) knownWornIDs.insert(itm.formID);
+    }
+    AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
+}
+
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<RE::FormID>& targetItemIDs) {
     std::vector<OutfitItem> converted;
     converted.reserve(targetItemIDs.size());
@@ -984,8 +1076,6 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
     if (targetItems.empty()) return;
 
     auto currentlyWornEntries = GetEquippedInventoryEntries(targetActor);
-    auto* wardrobe = GetWardrobeContainer();
-    auto* player = RE::PlayerCharacter::GetSingleton();
 
     if (targetOutfit.isAddon) {
         size_t addonMatches = 0;
@@ -1019,85 +1109,10 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
                     knownWornIDs.insert(entry.object->GetFormID());
                 }
             }
-            if (targetActor == player) {
-                AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
-            }
+            AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
             RE::DebugNotification(("Unequipped Addon " + targetOutfit.name).c_str());
         } else {
-            if (wardrobe) {
-                auto wardrobeInv = wardrobe->GetInventory();
-                for (const auto& itm : targetItems) {
-                    auto* form = RE::TESForm::LookupByID(itm.formID);
-                    if (!form || !IsPureApparel(form)) continue;
-                    auto* boundObj = form->As<RE::TESBoundObject>();
-                    if (!boundObj) continue;
-
-                    auto it = wardrobeInv.find(boundObj);
-                    if (it != wardrobeInv.end() && it->second.first > 0) {
-                        RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), itm, boundObj);
-                        SafeRemoveItem(wardrobe, boundObj, 1, xList, targetActor);
-                        it->second.first--;
-                    }
-                }
-            }
-
-            if (targetActor != player && player) {
-                auto playerInv = player->GetInventory();
-                auto targetInv = targetActor->GetInventory();
-                for (const auto& itm : targetItems) {
-                    auto* form = RE::TESForm::LookupByID(itm.formID);
-                    if (!form || !IsPureApparel(form)) continue;
-                    auto* boundObj = form->As<RE::TESBoundObject>();
-                    if (!boundObj) continue;
-
-                    auto targetIt = targetInv.find(boundObj);
-                    if (targetIt == targetInv.end() || targetIt->second.first <= 0) {
-                        auto playerIt = playerInv.find(boundObj);
-                        if (playerIt != playerInv.end() && playerIt->second.first > 0) {
-                            RE::ExtraDataList* xList = FindBestMatchingExtraList(playerIt->second.second.get(), itm, boundObj);
-                            SafeRemoveItem(player, boundObj, 1, xList, targetActor);
-                            playerIt->second.first--;
-                        }
-                    }
-                }
-            }
-
-            auto freshInventory = targetActor->GetInventory();
-            for (const auto& itm : targetItems) {
-                auto* form = RE::TESForm::LookupByID(itm.formID);
-                if (!form || !IsPureApparel(form)) continue;
-
-                auto* boundObj = form->As<RE::TESBoundObject>();
-                if (!boundObj) continue;
-
-                auto it = freshInventory.find(boundObj);
-                if (it != freshInventory.end() && it->second.first > 0) {
-                    auto* entryData = it->second.second.get();
-                    RE::ExtraDataList* targetExtra = FindBestMatchingExtraList(entryData, itm, boundObj);
-                    if (itm.enchantmentID != 0 && !targetExtra) {
-                        auto* baseEnch = GetTrueItemEnchantment(nullptr, boundObj);
-                        if (!baseEnch || baseEnch->GetFormID() != itm.enchantmentID) {
-                            SKSE::log::warn("EquipSlotImpl (Addon): Custom enchanted item {:08X} not found with extra data, equipping base instance", itm.formID);
-                        }
-                    }
-                    const RE::BGSEquipSlot* targetSlot = nullptr;
-                    if (itm.isWornLeft) {
-                        targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F44); // LeftHand
-                    }
-                    SafeEquipObject(equipManager, targetActor, boundObj, targetExtra, targetSlot);
-                }
-            }
-
-            std::unordered_set<RE::FormID> knownWornIDs;
-            for (const auto& entry : currentlyWornEntries) {
-                if (entry.object) knownWornIDs.insert(entry.object->GetFormID());
-            }
-            for (const auto& itm : targetItems) {
-                if (itm.formID != 0) knownWornIDs.insert(itm.formID);
-            }
-            if (targetActor == player) {
-                AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
-            }
+            PerformAddonOverlayEquip(targetActor, equipManager, targetItems);
             RE::DebugNotification(("Equipped Addon " + targetOutfit.name).c_str());
         }
         return;
@@ -1138,9 +1153,7 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
         ContextFlags curCtx = ExecutionQueue::GetSingleton()->GatherCurrentContext();
         AdaptiveWardrobeManager::GetSingleton()->SetCurrentOutfitID(targetActorID, "");
         AdaptiveWardrobeManager::GetSingleton()->SetManualOverride(targetActorID, curCtx);
-        if (targetActor == player) {
-            AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
-        }
+        AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
         RE::DebugNotification(("Unequipped " + targetOutfit.name).c_str());
         return;
     }

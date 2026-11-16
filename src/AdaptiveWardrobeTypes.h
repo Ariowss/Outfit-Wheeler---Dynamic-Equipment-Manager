@@ -125,6 +125,7 @@ struct AdaptiveOutfit {
     uint8_t preferenceStars = 3;
     ControlState controlState = ControlState::Normal;
     DynamicVariables dynamicVars;
+    bool isAddon = false;
 };
 
 inline void to_json(json& j, const AdaptiveOutfit& o) {
@@ -136,7 +137,8 @@ inline void to_json(json& j, const AdaptiveOutfit& o) {
         {"suitabilities", o.suitabilities},
         {"preferenceStars", o.preferenceStars},
         {"controlState", static_cast<uint8_t>(o.controlState)},
-        {"dynamicVars", o.dynamicVars}
+        {"dynamicVars", o.dynamicVars},
+        {"isAddon", o.isAddon}
     };
 }
 
@@ -152,6 +154,7 @@ inline void from_json(const json& j, AdaptiveOutfit& o) {
     uint8_t cs = j.at("controlState").get<uint8_t>();
     o.controlState = static_cast<ControlState>(cs);
     j.at("dynamicVars").get_to(o.dynamicVars);
+    o.isAddon = j.value("isAddon", false);
 }
 
 #endif

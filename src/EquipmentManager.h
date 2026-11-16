@@ -23,6 +23,7 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
 
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<OutfitItem>& targetItems);
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<RE::FormID>& targetItemIDs);
+void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<OutfitItem>& targetItems);
 
 void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs = nullptr);
 void SanitizeWardrobeContainer();

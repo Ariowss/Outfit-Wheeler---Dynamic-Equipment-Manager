@@ -82,7 +82,7 @@ static ContextFlags RemoveContextFlag(ContextFlags value, ContextFlags flag) noe
     return static_cast<ContextFlags>(static_cast<uint64_t>(value) & ~static_cast<uint64_t>(flag));
 }
 
-static bool IsExactManagedOutfitWorn(RE::Actor* actor, const std::vector<OutfitItem>& targetItems) {
+static bool IsExactManagedOutfitWorn(RE::Actor* actor, const std::vector<OutfitItem>& targetItems, bool isAddon) {
     if (!actor || targetItems.empty()) return false;
 
     auto wornEntries = GetEquippedInventoryEntries(actor);
@@ -110,7 +110,8 @@ static bool IsExactManagedOutfitWorn(RE::Actor* actor, const std::vector<OutfitI
         if (!matched) return false;
     }
 
-    return validTargets > 0 && wornApparel.size() == validTargets;
+    if (validTargets == 0) return false;
+    return isAddon ? true : (wornApparel.size() == validTargets);
 }
 
 static void ReapplyCurrentManagedOutfits() {
@@ -149,8 +150,12 @@ static void ReapplyCurrentManagedOutfits() {
                 items.push_back(item);
             }
         }
-        if (!IsExactManagedOutfitWorn(actor, items)) {
-            PerformOutfitSwap(actor, equipManager, items);
+        if (!IsExactManagedOutfitWorn(actor, items, found->isAddon)) {
+            if (found->isAddon) {
+                PerformAddonOverlayEquip(actor, equipManager, items);
+            } else {
+                PerformOutfitSwap(actor, equipManager, items);
+            }
         }
     }
 }
@@ -453,6 +458,7 @@ RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::TESActorLocation
     if (!a_event || !a_event->actor || !a_event->actor->IsPlayerRef()) {
         return RE::BSEventNotifyControl::kContinue;
     }
+    QueueManagedOutfitReapply();
     EvaluateAndQueueChange(false);
     return RE::BSEventNotifyControl::kContinue;
 }
@@ -731,6 +737,7 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
 
         std::string targetID = selection.selectedOutfit.id;
         std::string targetName = selection.selectedOutfit.name;
+        bool isAddon = selection.selectedOutfit.isAddon;
 
         std::vector<OutfitItem> targetItems = selection.selectedOutfit.items;
         if (targetItems.empty()) {
@@ -743,7 +750,7 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
 
         RE::ActorHandle aHandle = actor->GetHandle();
 
-        SKSE::GetTaskInterface()->AddTask([manager, actorID, aHandle, targetID, targetName, targetItems]() {
+        SKSE::GetTaskInterface()->AddTask([manager, actorID, aHandle, targetID, targetName, targetItems, isAddon]() {
             auto targetActorPtr = aHandle.get();
             auto equipManager = RE::ActorEquipManager::GetSingleton();
             if (!targetActorPtr || !equipManager || !targetActorPtr->Is3DLoaded() || targetActorPtr->IsDead()) {
@@ -751,7 +758,11 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
             }
 
             manager->RecordOutfitEquipped(actorID, targetID, 0, false);
-            PerformOutfitSwap(targetActorPtr.get(), equipManager, targetItems);
+            if (isAddon) {
+                PerformAddonOverlayEquip(targetActorPtr.get(), equipManager, targetItems);
+            } else {
+                PerformOutfitSwap(targetActorPtr.get(), equipManager, targetItems);
+            }
         });
     }
 }
