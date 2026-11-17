@@ -1136,12 +1136,12 @@ void AddSlotListener(const char* data) {
         size_t activeIdx = (hasTargetWheel && targetWheelIdx < wheels.size()) ? targetWheelIdx : g_manager.GetActiveWheelIndex();
         if (!wheels.empty() && activeIdx < wheels.size()) {
             Slot s;
+            Outfit o;
+            o.name = "Outfit " + std::to_string(wheels[activeIdx].slots.size() + 1);
             if (!initialContextTag.empty() && initialContextTag != "ALL") {
-                Outfit o;
-                o.name = "Outfit " + std::to_string(wheels[activeIdx].slots.size() + 1);
                 o.contextTag = initialContextTag;
-                s.outfit = o;
             }
+            s.outfit = o;
             wheels[activeIdx].slots.push_back(s);
             SaveDataInternal();
 

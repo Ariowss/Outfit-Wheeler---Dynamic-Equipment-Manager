@@ -1681,8 +1681,8 @@ function addSlot() {
         const newTag = (activeWheelContextFilter && activeWheelContextFilter !== 'ALL') ? activeWheelContextFilter : "";
         const newSlot = {
             index: newIndex,
-            name: "Slot " + (newIndex + 1),
-            hasOutfit: false,
+            name: "Outfit " + (newIndex + 1),
+            hasOutfit: true,
             isInWardrobe: false,
             items: [],
             conditions: [],
