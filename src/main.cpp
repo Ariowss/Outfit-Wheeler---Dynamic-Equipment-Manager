@@ -133,7 +133,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
     SKSE::Init(a_skse);
     InitLog();
-    SKSE::log::info("Outfit Wheeler loading on Skyrim runtime {}", REL::Module::get().version().string("."));
+    SKSE::log::info("Outfit Wheeler v4.3.0 loading on Skyrim runtime {}", REL::Module::get().version().string("."));
     auto messaging = SKSE::GetMessagingInterface();
     if (!messaging) return false;
     messaging->RegisterListener(SKSEMessageHandler);

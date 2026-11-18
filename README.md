@@ -3,12 +3,13 @@
 A high-performance equipment management and radial wheel system for The Elder Scrolls V: Skyrim Special Edition and Anniversary Edition. Built with native C++23, CommonLibSSE-NG, and a hardware-accelerated Prisma UI web overlay.
 
 [![Nexus Mods](https://img.shields.io/badge/Nexus%20Mods-187557-orange.svg)](https://www.nexusmods.com/skyrimspecialedition/mods/187557)
+[![Version](https://img.shields.io/badge/Version-4.3.0-blue.svg)](#changelog)
 [![Skyrim Version](https://img.shields.io/badge/Skyrim-SE%20%7C%20AE-blue.svg)](https://store.steampowered.com/app/489830/)
 [![SKSE64](https://img.shields.io/badge/SKSE64-2.2.6+-informational.svg)](https://skse.silverlock.org/)
 [![C++ Standard](https://img.shields.io/badge/Language-C%2B%2B23-00599C.svg)](https://en.cppreference.com/w/cpp/23)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
-[![Backend Tests](https://img.shields.io/badge/Backend%20Tests-16%2F16%20Passed-brightgreen.svg)](#running-test-suites)
-[![Frontend Tests](https://img.shields.io/badge/Frontend%20Tests-32%2F32%20Passed-brightgreen.svg)](#running-test-suites)
+[![Backend Tests](https://img.shields.io/badge/Backend%20Tests-17%2F17%20Passed-brightgreen.svg)](#running-test-suites)
+[![Frontend Tests](https://img.shields.io/badge/Frontend%20Tests-34%2F34%20Passed-brightgreen.svg)](#running-test-suites)
 
 ---
 
@@ -192,26 +193,37 @@ bAutoCloseOnEquip=1     ; Automatically close wheel upon equipping a slot
 
 Outfit Wheeler carries full, runnable automated verification across both backend C++ algorithms and frontend JavaScript state machines.
 
-### 1. Native Backend Test Suite (16/16 Pass)
+### 1. Native Backend Test Suite (17/17 Pass)
 Tests INI roundtripping, FormID/ESL arithmetic, tag condition parsing, star preference weighting, enchantment matching, and WIC disk cache persistence:
 
 ```bash
 xmake run OutfitWheeler-BackendTests
 ```
 
-### 2. Frontend State Machine Test Suite (32/32 Pass)
+### 2. Frontend State Machine Test Suite (34/34 Pass)
 Tests wheel CRUD, slot lifecycle, floating panel drag/clamp, 12-criteria inventory sorting, analog gamepad math, mod explorer chunking, and 2D spectrum color picker logic:
 
 ```bash
 node tests/test_frontend.js
 ```
 
-### 3. Integration & Input Safety Audit (11/11 Pass)
-Validates input event suppression, absence of static XInput linkage, and backup restoration bindings:
+### 3. Integration & Input Safety Audit (19/19 Pass)
+Validates input event suppression, absence of static XInput linkage, backup restoration bindings, and v4.3 regression checks:
 
 ```bash
 node tests/auto_test.js
 ```
+
+---
+
+## Changelog
+
+### Version 4.3.0
+- **Auto-Equip Addon Overlay**: Automatic Outfit Changer and cell-transition reapplication now respect `isAddon: true`, overlaying addon items without stripping currently worn base outfits.
+- **Added Wheel Slots Visibility**: Newly added wheel slots initialize outfit metadata consistently so they appear on the radial wheel in Play Mode without needing to toggle slot type.
+- **UniqueID-Independent Unequipping**: Outfit matching and unequipping remain consistent across game restarts even when runtime `ExtraUniqueID` values change.
+- **Follower Cell-Transition Consistency**: Reapplies active managed follower outfits across cell/location transitions, prunes deleted wardrobe IDs, and stashes inactive follower items on unequip.
+- **Isolated Thumbnail D3D11 Renderer & Prioritized Queue**: Runs thumbnail rendering on a dedicated offscreen D3D11 device to prevent UI flicker/freezes and prioritizes visible Mod Explorer items.
 
 ---
 
@@ -241,9 +253,9 @@ Outfit-Wheeler/
 │   ├── wheel.js                       # Radial wheel trigonometry, slice rendering, hit detection
 │   └── modals.js                      # Color spectrum picker, settings editor, backup manager
 ├── tests/
-│   ├── test_backend.cpp               # 16 Catch2 native backend tests
-│   ├── test_frontend.js               # 32 Headless DOM frontend unit tests
-│   └── auto_test.js                   # 11 Regression & input safety checks
+│   ├── test_backend.cpp               # 17 Native backend tests
+│   ├── test_frontend.js               # 34 Headless DOM frontend unit tests
+│   └── auto_test.js                   # 19 Regression & input safety checks
 └── xmake.lua                          # Unified C++23 build configuration
 ```
 
