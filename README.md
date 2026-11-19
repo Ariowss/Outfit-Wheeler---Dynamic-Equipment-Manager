@@ -62,7 +62,7 @@ Equipping items is backed by a thread-safe execution engine that dispatches all 
 
 | Component | Minimum Version | Notes |
 | :--- | :--- | :--- |
-| **Skyrim Special Edition / AE** | `1.5.97` (SE) / `1.6.640`+ (AE) | Tested on SE and AE (VR is untested) |
+| **Skyrim Special Edition / AE** | `1.5.97` (SE) / `1.6.640`+ (AE) / `1.7.99`+ (AE 1.7) | Tested on SE, AE 1.6, and AE 1.7.x (VR is untested) |
 | **SKSE64** | Version matching your game runtime | Required for DLL loading |
 | **Address Library for SKSE Plugins** | Latest for your game version | Required for memory offset resolution |
 | **Prisma UI** | Latest release | Hardware-accelerated in-game web rendering engine |

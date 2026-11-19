@@ -31,6 +31,13 @@ target("OutfitWheeler-DynamicEquipmentManager")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
 
+    -- A clean install needs more than the DLL.  The wheel silently fails to
+    -- open when the Prisma view is absent, which looked like a runtime 1.7
+    -- incompatibility in packaged builds.
+    add_installfiles("view/(**)", { prefixdir = "PrismaUI/views/PrismaOutfitWheel" })
+    add_installfiles("Data/(SKSE/**)")
+    add_installfiles("Data/(MCM/**)")
+
 target("OutfitWheeler-BackendTests")
     set_kind("binary")
     set_default(false)
