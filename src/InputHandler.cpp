@@ -42,6 +42,7 @@ static inline XInputGetState_t GameXInputGetState() {
 
 extern PRISMA_UI_API::IVPrismaUI2* PrismaUI;
 extern PrismaView view;
+void EnsurePrismaView();
 
 std::atomic<bool> isMenuOpen{ false };
 std::atomic<bool> g_isTyping{ false };
@@ -56,6 +57,71 @@ static uint32_t g_currentGamepadMask = 0;
 static float g_lastSentAngle = -999.0f;
 float g_lockedZoomOffset = 1.0f;
 std::atomic<bool> g_hasLockedZoom{ false };
+
+struct InputStateSnapshot {
+    bool valid{ false };
+    bool blockPlayerInput{ false };
+    bool attackEnabled{ true };
+    bool readyWeaponEnabled{ true };
+    bool togglePovEnabled{ true };
+    bool firstPersonEnabled{ true };
+    bool thirdPersonEnabled{ true };
+    uint32_t enabledControls{ 0 };
+    std::int8_t textEntryCount{ 0 };
+};
+static InputStateSnapshot g_inputStateSnapshot;
+
+static void CaptureInputState() {
+    g_inputStateSnapshot = {};
+    if (auto* pc = RE::PlayerControls::GetSingleton()) {
+        g_inputStateSnapshot.blockPlayerInput = pc->blockPlayerInput;
+        if (pc->attackBlockHandler) g_inputStateSnapshot.attackEnabled = pc->attackBlockHandler->IsInputEventHandlingEnabled();
+        if (pc->readyWeaponHandler) g_inputStateSnapshot.readyWeaponEnabled = pc->readyWeaponHandler->IsInputEventHandlingEnabled();
+        if (pc->togglePOVHandler) g_inputStateSnapshot.togglePovEnabled = pc->togglePOVHandler->IsInputEventHandlingEnabled();
+    }
+    if (auto* controlMap = RE::ControlMap::GetSingleton()) {
+        g_inputStateSnapshot.enabledControls = controlMap->GetRuntimeData().enabledControls.underlying();
+        g_inputStateSnapshot.textEntryCount = controlMap->GetRuntimeData().textEntryCount;
+    }
+    if (auto* cam = RE::PlayerCamera::GetSingleton()) {
+        auto& data = cam->GetRuntimeData();
+        if (data.cameraStates[RE::CameraStates::kFirstPerson]) {
+            auto* state = static_cast<RE::FirstPersonState*>(data.cameraStates[RE::CameraStates::kFirstPerson].get());
+            if (state) g_inputStateSnapshot.firstPersonEnabled = state->IsInputEventHandlingEnabled();
+        }
+        if (data.cameraStates[RE::CameraStates::kThirdPerson]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kThirdPerson].get());
+            if (state) g_inputStateSnapshot.thirdPersonEnabled = state->IsInputEventHandlingEnabled();
+        }
+    }
+    g_inputStateSnapshot.valid = true;
+}
+
+static void RestoreInputState() {
+    if (!g_inputStateSnapshot.valid) return;
+    if (auto* controlMap = RE::ControlMap::GetSingleton()) {
+        controlMap->GetRuntimeData().enabledControls = static_cast<RE::ControlMap::UEFlag>(g_inputStateSnapshot.enabledControls);
+        controlMap->GetRuntimeData().textEntryCount = g_inputStateSnapshot.textEntryCount;
+    }
+    if (auto* pc = RE::PlayerControls::GetSingleton()) {
+        pc->blockPlayerInput = g_inputStateSnapshot.blockPlayerInput;
+        if (pc->attackBlockHandler) pc->attackBlockHandler->SetInputEventHandlingEnabled(g_inputStateSnapshot.attackEnabled);
+        if (pc->readyWeaponHandler) pc->readyWeaponHandler->SetInputEventHandlingEnabled(g_inputStateSnapshot.readyWeaponEnabled);
+        if (pc->togglePOVHandler) pc->togglePOVHandler->SetInputEventHandlingEnabled(g_inputStateSnapshot.togglePovEnabled);
+    }
+    if (auto* cam = RE::PlayerCamera::GetSingleton()) {
+        auto& data = cam->GetRuntimeData();
+        if (data.cameraStates[RE::CameraStates::kFirstPerson]) {
+            auto* state = static_cast<RE::FirstPersonState*>(data.cameraStates[RE::CameraStates::kFirstPerson].get());
+            if (state) state->SetInputEventHandlingEnabled(g_inputStateSnapshot.firstPersonEnabled);
+        }
+        if (data.cameraStates[RE::CameraStates::kThirdPerson]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kThirdPerson].get());
+            if (state) state->SetInputEventHandlingEnabled(g_inputStateSnapshot.thirdPersonEnabled);
+        }
+    }
+    g_inputStateSnapshot.valid = false;
+}
 
 static const RE::BSFixedString MENU_CONSOLE("Console");
 static const RE::BSFixedString MENU_RACEMENU("RaceMenu");
@@ -93,10 +159,14 @@ static bool GetActiveGamepadState(XINPUT_STATE* outState) {
 }
 
 void OpenWheel(bool isEditMode) {
+    // Do not make a transient PrismaUI load-order race permanent.  Input events
+    // run on the game thread, so it is safe to retry view creation here.
+    if (!PrismaUI || view == 0) EnsurePrismaView();
     if (!PrismaUI || view == 0) return;
 
     bool wasEditMode = g_isEditModeOpen.exchange(isEditMode, std::memory_order_acq_rel);
-    isMenuOpen.store(true, std::memory_order_release);
+    bool wasMenuOpen = isMenuOpen.exchange(true, std::memory_order_acq_rel);
+    if (!wasMenuOpen) CaptureInputState();
 
     auto pc = RE::PlayerControls::GetSingleton();
     if (pc) {
@@ -127,8 +197,13 @@ void OpenWheel(bool isEditMode) {
         }
     }
 
-    SKSE::GetTaskInterface()->AddTask([isEditMode, wasEditMode]() {
+    const uint64_t expectedSession = g_gameSessionGeneration.load(std::memory_order_acquire);
+    SKSE::GetTaskInterface()->AddTask([isEditMode, wasEditMode, expectedSession]() {
         if (!PrismaUI || view == 0) return;
+        if (!isMenuOpen.load(std::memory_order_acquire) ||
+            g_gameSessionGeneration.load(std::memory_order_acquire) != expectedSession) {
+            return;
+        }
 
         RE::FormID targetID = 0x00000007;
         if (!isEditMode) {
@@ -204,49 +279,25 @@ void ShowWheel(bool isEditMode) {
 }
 
 void HideWheel() {
-    if (!PrismaUI || view == 0) return;
-
     isMenuOpen.store(false, std::memory_order_release);
     g_isEditModeOpen.store(false, std::memory_order_release);
     g_isTyping.store(false, std::memory_order_release);
     g_hasLockedZoom.store(false, std::memory_order_release);
 
-    auto pc = RE::PlayerControls::GetSingleton();
-    if (pc) {
-        pc->blockPlayerInput = false;
-        if (pc->attackBlockHandler) pc->attackBlockHandler->SetInputEventHandlingEnabled(true);
-        if (pc->readyWeaponHandler) pc->readyWeaponHandler->SetInputEventHandlingEnabled(true);
-    }
-    auto controlMap = RE::ControlMap::GetSingleton();
-    if (controlMap) {
-        controlMap->GetRuntimeData().textEntryCount = 0;
-        controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
-    }
-    SetCameraInputHandlingEnabled(true);
+    RestoreInputState();
 
     SKSE::GetTaskInterface()->AddTask([]() {
-        if (!PrismaUI || view == 0) return;
-
         if (g_isStudioActive.load(std::memory_order_acquire)) {
             RestoreStudioActors();
             SetupStudioCameraAndControls(false);
         }
 
-        PrismaUI->Unfocus(view);
-        PrismaUI->Hide(view);
+        if (PrismaUI && view != 0) {
+            PrismaUI->Unfocus(view);
+            PrismaUI->Hide(view);
+        }
 
         g_lastSentAngle = -999.0f;
-        auto controlMap = RE::ControlMap::GetSingleton();
-        if (controlMap) {
-            controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
-        }
-        auto pc = RE::PlayerControls::GetSingleton();
-        if (pc) {
-            pc->blockPlayerInput = false;
-            if (pc->attackBlockHandler) pc->attackBlockHandler->SetInputEventHandlingEnabled(true);
-            if (pc->readyWeaponHandler) pc->readyWeaponHandler->SetInputEventHandlingEnabled(true);
-        }
-        SetCameraInputHandlingEnabled(true);
     });
 }
 

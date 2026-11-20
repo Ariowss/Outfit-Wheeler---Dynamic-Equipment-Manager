@@ -39,6 +39,9 @@ void EnsurePrismaView() {
             PrismaUI = static_cast<PRISMA_UI_API::IVPrismaUI2*>(
                 PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1)
             );
+            if (!PrismaUI) {
+                SKSE::log::warn("PrismaUI API is not available yet; the next load event or wheel-open attempt will retry");
+            }
         }
     }
     if (PrismaUI && view == 0) {
@@ -52,15 +55,25 @@ void EnsurePrismaView() {
             if (g_hasFullV2API) PrismaUI->RegisterConsoleCallback(view, OnConsoleMessageCallbackFunc);
             PrismaUI->SetScrollingPixelSize(view, 40);
             RegisterJSListeners(view);
+            SKSE::log::info("PrismaUI view created successfully");
+        } else {
+            SKSE::log::error(
+                "PrismaUI could not create '{}'. Verify Data/PrismaUI/views/PrismaOutfitWheel/index.html is installed",
+                viewPath);
         }
     }
 }
 
 static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
     if (!message) return;
-    if (message->type == SKSE::MessagingInterface::kDataLoaded) {
-        LoadINI();
+    if (message->type == SKSE::MessagingInterface::kPostLoad) {
+        // PrismaUI's API explicitly becomes requestable at/after PostLoad.
+        EnsurePrismaView();
+    } else if (message->type == SKSE::MessagingInterface::kDataLoaded) {
         LoadData();
+        // INI is the user-editable source of truth for settings.  Loading it
+        // last prevents stale JSON settings from silently undoing manual edits.
+        LoadINI();
         OutfitWheeler::Thumbnail::ItemThumbnailService::GetSingleton().Initialize();
         ModCatalogManager::GetSingleton()->EnsureCatalogIndexed();
         EnsurePrismaView();
@@ -85,8 +98,12 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
             }
         });
     } else if (message->type == SKSE::MessagingInterface::kPostLoadGame || message->type == SKSE::MessagingInterface::kNewGame) {
-        LoadINI();
         LoadData();
+        LoadINI();
+        // PrismaUI can become available after kDataLoaded on some runtime/plugin
+        // combinations.  Retrying here fixes a permanently dead wheel on those
+        // installations (notably reported on the 1.7 runtime family).
+        EnsurePrismaView();
         SanitizeWardrobeContainer();
         OutfitWheeler::Thumbnail::ItemThumbnailService::GetSingleton().Initialize();
         ExecutionQueue::GetSingleton()->ResetEnvironmentState();
@@ -96,6 +113,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
         g_isTyping.store(false, std::memory_order_release);
         SKSE::GetTaskInterface()->AddTask([]() {
             g_gameFullyLoaded.store(true, std::memory_order_release);
+            ExecutionQueue::GetSingleton()->QueueManagedOutfitReapply();
             if (PrismaUI && view != 0) {
                 PrismaUI->Unfocus(view);
                 PrismaUI->Hide(view);
@@ -115,6 +133,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
     SKSE::Init(a_skse);
     InitLog();
+    SKSE::log::info("Outfit Wheeler loading on Skyrim runtime {}", REL::Module::get().version().string("."));
     auto messaging = SKSE::GetMessagingInterface();
     if (!messaging) return false;
     messaging->RegisterListener(SKSEMessageHandler);
