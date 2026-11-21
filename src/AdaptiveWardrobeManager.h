@@ -42,12 +42,13 @@ public:
 
     void LoadWardrobe(RE::FormID a_actorID, const std::vector<AdaptiveOutfit>& outfits);
     std::vector<AdaptiveOutfit> GetWardrobe(RE::FormID a_actorID);
+    std::vector<RE::FormID> GetManagedActorIDs() const;
     bool HasWardrobe(RE::FormID a_actorID) const;
 
     ContextFlags ResolveContextHierarchy(ContextFlags activeContext) const noexcept;
     std::optional<SelectionResult> SelectOptimalOutfit(RE::FormID a_actorID, ContextFlags activeContext, bool isEmergency);
 
-    void RecordOutfitEquipped(RE::FormID a_actorID, const std::string& outfitID, uint32_t currentTimestamp);
+    void RecordOutfitEquipped(RE::FormID a_actorID, const std::string& outfitID, uint32_t currentTimestamp, bool isManual = true);
 
     void SetCurrentOutfitID(RE::FormID a_actorID, const std::string& id);
     std::string GetCurrentOutfitID(RE::FormID a_actorID);

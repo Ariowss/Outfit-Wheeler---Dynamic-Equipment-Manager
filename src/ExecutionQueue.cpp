@@ -29,7 +29,12 @@ static std::atomic<bool> g_eventsRegistered{ false };
 static std::atomic<bool> g_skipInitialLoadEval{ true };
 static std::atomic<uint64_t> g_lastEvalTick{ 0 };
 static std::atomic<uint64_t> g_lastPeriodicTick{ 0 };
+static std::atomic<uint32_t> g_managedReapplyAttemptsRemaining{ 0 };
+static std::atomic<uint64_t> g_nextManagedReapplyTick{ 0 };
 static std::mutex g_contextMutex;
+
+static constexpr uint32_t kManagedReapplyAttempts = 12;
+static constexpr uint64_t kManagedReapplyIntervalMs = 500;
 
 static RE::BGSKeyword* g_locTypePlayerHouse = nullptr;
 static RE::BGSKeyword* g_locTypeCity = nullptr;
@@ -71,6 +76,83 @@ static bool IsHumanoidNPC(RE::Actor* a_actor) noexcept {
         return false;
     }
     return true;
+}
+
+static ContextFlags RemoveContextFlag(ContextFlags value, ContextFlags flag) noexcept {
+    return static_cast<ContextFlags>(static_cast<uint64_t>(value) & ~static_cast<uint64_t>(flag));
+}
+
+static bool IsExactManagedOutfitWorn(RE::Actor* actor, const std::vector<OutfitItem>& targetItems) {
+    if (!actor || targetItems.empty()) return false;
+
+    auto wornEntries = GetEquippedInventoryEntries(actor);
+    std::vector<const InventoryWornEntry*> wornApparel;
+    wornApparel.reserve(wornEntries.size());
+    for (const auto& entry : wornEntries) {
+        if (entry.object && IsPureApparel(entry.object)) wornApparel.push_back(&entry);
+    }
+
+    std::vector<bool> consumed(wornApparel.size(), false);
+    size_t validTargets = 0;
+    for (const auto& target : targetItems) {
+        auto* form = RE::TESForm::LookupByID(target.formID);
+        if (!form || !IsPureApparel(form)) continue;
+        validTargets++;
+
+        bool matched = false;
+        for (size_t i = 0; i < wornApparel.size(); i++) {
+            if (!consumed[i] && MatchesWornEntry(*wornApparel[i], target)) {
+                consumed[i] = true;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) return false;
+    }
+
+    return validTargets > 0 && wornApparel.size() == validTargets;
+}
+
+static void ReapplyCurrentManagedOutfits() {
+    auto* manager = AdaptiveWardrobeManager::GetSingleton();
+    auto* equipManager = RE::ActorEquipManager::GetSingleton();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!manager || !equipManager || !player) return;
+
+    // Resolve the actors from the manager rather than from high-process
+    // teammates.  Custom followers can enter high process a few frames after
+    // the cell event, and some follower frameworks temporarily clear the
+    // teammate flag while rebuilding their outfit.
+    for (RE::FormID actorID : manager->GetManagedActorIDs()) {
+        RE::Actor* actor = nullptr;
+        if (actorID == 0x00000007 || actorID == 0x00000014) {
+            actor = player;
+            actorID = 0x00000007;
+        } else {
+            auto* form = RE::TESForm::LookupByID(actorID);
+            actor = form ? form->As<RE::Actor>() : nullptr;
+        }
+        if (!actor || actor->IsDead() || !actor->Is3DLoaded() || !IsHumanoidNPC(actor)) continue;
+
+        const std::string currentID = manager->GetCurrentOutfitID(actorID);
+        if (currentID.empty()) continue;
+        auto wardrobe = manager->GetWardrobe(actorID);
+        auto found = std::find_if(wardrobe.begin(), wardrobe.end(), [&currentID](const AdaptiveOutfit& outfit) {
+            return outfit.id == currentID;
+        });
+        if (found == wardrobe.end()) continue;
+        std::vector<OutfitItem> items = found->items;
+        if (items.empty()) {
+            for (RE::FormID id : found->itemIDs) {
+                OutfitItem item;
+                item.formID = id;
+                items.push_back(item);
+            }
+        }
+        if (!IsExactManagedOutfitWorn(actor, items)) {
+            PerformOutfitSwap(actor, equipManager, items);
+        }
+    }
 }
 
 ExecutionQueue* ExecutionQueue::GetSingleton() {
@@ -141,6 +223,16 @@ void ExecutionQueue::ResetEnvironmentState() {
     std::lock_guard<std::mutex> lock(g_contextMutex);
     lastActorContexts.clear();
     g_skipInitialLoadEval.store(true, std::memory_order_release);
+    g_managedReapplyAttemptsRemaining.store(0, std::memory_order_release);
+    g_nextManagedReapplyTick.store(0, std::memory_order_release);
+}
+
+void ExecutionQueue::QueueManagedOutfitReapply() {
+    // Multiple cell events are normal during fast travel. Restarting this
+    // short retry window is intentional: Skyrim and follower frameworks may
+    // reconstruct the NPC outfit after TESCellFullyLoadedEvent has fired.
+    g_managedReapplyAttemptsRemaining.store(kManagedReapplyAttempts, std::memory_order_release);
+    g_nextManagedReapplyTick.store(GetTickCount64(), std::memory_order_release);
 }
 
 ContextFlags ExecutionQueue::ResolveLocationContext(RE::BGSLocation* location, RE::TESObjectCELL* cell) {
@@ -275,11 +367,21 @@ ContextFlags ExecutionQueue::GatherActorContext(RE::Actor* a_actor, bool a_isPla
         if (actorState && actorState->IsSwimming()) {
             return ContextFlags::Swim;
         }
+        if (a_actor->IsInWater()) {
+            return ContextFlags::InWater;
+        }
     }
 
     auto parentCell = a_actor->GetParentCell();
     auto loc = a_actor->GetCurrentLocation();
     ContextFlags locFlags = ResolveLocationContext(loc, parentCell);
+    if (!g_autoCityEnabled.load(std::memory_order_relaxed)) {
+        locFlags = RemoveContextFlag(locFlags, ContextFlags::City);
+        locFlags = RemoveContextFlag(locFlags, ContextFlags::Town);
+    }
+    if (!g_autoHomeEnabled.load(std::memory_order_relaxed)) {
+        locFlags = RemoveContextFlag(locFlags, ContextFlags::PlayerHome);
+    }
 
     auto* cal = RE::Calendar::GetSingleton();
     float hour = cal ? cal->GetHour() : 12.0f;
@@ -357,6 +459,9 @@ RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::TESActorLocation
 
 RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::TESCellFullyLoadedEvent* a_event, RE::BSTEventSource<RE::TESCellFullyLoadedEvent>*) {
     if (!a_event) return RE::BSEventNotifyControl::kContinue;
+    // Cell transitions may reconstruct an NPC's vanilla outfit asynchronously.
+    // Retry across the load window even when automatic selection is disabled.
+    QueueManagedOutfitReapply();
     EvaluateAndQueueChange(false);
     return RE::BSEventNotifyControl::kContinue;
 }
@@ -413,13 +518,13 @@ RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::MenuOpenCloseEve
             }
         }
     } else if (!a_event->opening && (a_event->menuName == RE::LoadingMenu::MENU_NAME || a_event->menuName == RE::FaderMenu::MENU_NAME || a_event->menuName == RE::TweenMenu::MENU_NAME)) {
+        QueueManagedOutfitReapply();
         EvaluateAndQueueChange(false);
     }
     return RE::BSEventNotifyControl::kContinue;
 }
 
 void ExecutionQueue::Update() {
-    if (!g_autoSystemEnabled) return;
     if (!g_gameFullyLoaded.load(std::memory_order_acquire)) return;
 
     auto ui = RE::UI::GetSingleton();
@@ -439,6 +544,19 @@ void ExecutionQueue::Update() {
     }
 
     uint64_t currentTick = GetTickCount64();
+
+    // This maintenance path is deliberately independent of the automatic
+    // outfit changer.  It only restores the outfit the user explicitly chose.
+    uint32_t reapplyAttempts = g_managedReapplyAttemptsRemaining.load(std::memory_order_acquire);
+    uint64_t nextReapplyTick = g_nextManagedReapplyTick.load(std::memory_order_acquire);
+    if (reapplyAttempts > 0 && currentTick >= nextReapplyTick) {
+        ReapplyCurrentManagedOutfits();
+        g_managedReapplyAttemptsRemaining.store(reapplyAttempts - 1, std::memory_order_release);
+        g_nextManagedReapplyTick.store(currentTick + kManagedReapplyIntervalMs, std::memory_order_release);
+    }
+
+    if (!g_autoSystemEnabled) return;
+
     uint64_t lastTick = g_lastPeriodicTick.load(std::memory_order_acquire);
     if (currentTick - lastTick < 1000) {
         return;
@@ -632,7 +750,7 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
                 return;
             }
 
-            manager->RecordOutfitEquipped(actorID, targetID, 0);
+            manager->RecordOutfitEquipped(actorID, targetID, 0, false);
             PerformOutfitSwap(targetActorPtr.get(), equipManager, targetItems);
         });
     }

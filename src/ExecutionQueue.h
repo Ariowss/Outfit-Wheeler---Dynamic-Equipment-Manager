@@ -24,14 +24,15 @@ private:
 
     void RegisterEventsInternal();
     ContextFlags ResolveLocationContext(RE::BGSLocation* location, RE::TESObjectCELL* cell);
-    ContextFlags GatherActorContext(RE::Actor* a_actor, bool a_isPlayer);
 
 public:
     static ExecutionQueue* GetSingleton();
+    ContextFlags GatherActorContext(RE::Actor* a_actor, bool a_isPlayer);
     ContextFlags GatherCurrentContext();
 
     void RegisterEvents();
     void ResetEnvironmentState();
+    void QueueManagedOutfitReapply();
     void EvaluateAndQueueChange(bool isEmergency);
     void Update();
 

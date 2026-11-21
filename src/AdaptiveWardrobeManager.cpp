@@ -12,6 +12,7 @@
 #include "ExecutionQueue.h"
 #include <SKSE/SKSE.h>
 #include <chrono>
+#include <unordered_set>
 
 AdaptiveWardrobeManager::AdaptiveWardrobeManager() {
     auto seed = static_cast<unsigned int>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
@@ -32,6 +33,19 @@ void AdaptiveWardrobeManager::LoadWardrobe(RE::FormID a_actorID, const std::vect
     std::lock_guard<std::mutex> lock(wardrobeMutex);
     auto& data = GetOrCreateWardrobeData(a_actorID);
     data.wardrobe = outfits;
+
+    std::unordered_set<std::string> validIDs;
+    for (const auto& outfit : outfits) validIDs.insert(outfit.id);
+    if (!data.currentOutfitID.empty() && !validIDs.contains(data.currentOutfitID)) data.currentOutfitID.clear();
+    if (!data.preSpecialConditionOutfitID.empty() && !validIDs.contains(data.preSpecialConditionOutfitID)) data.preSpecialConditionOutfitID.clear();
+    std::erase_if(data.recentHistory, [&validIDs](const std::string& id) { return !validIDs.contains(id); });
+    if (outfits.empty()) {
+        data.currentOutfitID.clear();
+        data.preSpecialConditionOutfitID.clear();
+        data.recentHistory.clear();
+        data.isManualOverride = false;
+        data.manualOverrideContext = ContextFlags::None;
+    }
 }
 
 std::vector<AdaptiveOutfit> AdaptiveWardrobeManager::GetWardrobe(RE::FormID a_actorID) {
@@ -42,6 +56,18 @@ std::vector<AdaptiveOutfit> AdaptiveWardrobeManager::GetWardrobe(RE::FormID a_ac
         return it->second.wardrobe;
     }
     return {};
+}
+
+std::vector<RE::FormID> AdaptiveWardrobeManager::GetManagedActorIDs() const {
+    std::lock_guard<std::mutex> lock(wardrobeMutex);
+    std::vector<RE::FormID> actorIDs;
+    actorIDs.reserve(actorWardrobes.size());
+    for (const auto& [actorID, data] : actorWardrobes) {
+        if (!data.currentOutfitID.empty() && !data.wardrobe.empty()) {
+            actorIDs.push_back(actorID);
+        }
+    }
+    return actorIDs;
 }
 
 bool AdaptiveWardrobeManager::HasWardrobe(RE::FormID a_actorID) const {
@@ -273,16 +299,17 @@ std::optional<SelectionResult> AdaptiveWardrobeManager::SelectOptimalOutfit(RE::
     return result;
 }
 
-void AdaptiveWardrobeManager::RecordOutfitEquipped(RE::FormID a_actorID, const std::string& outfitID, uint32_t) {
+void AdaptiveWardrobeManager::RecordOutfitEquipped(RE::FormID a_actorID, const std::string& outfitID, uint32_t, bool isManual) {
     std::lock_guard<std::mutex> lock(wardrobeMutex);
     auto& data = GetOrCreateWardrobeData(a_actorID);
     data.currentOutfitID = outfitID;
 
-    data.isManualOverride = true;
+    data.isManualOverride = isManual;
     auto* form = RE::TESForm::LookupByID(a_actorID);
     auto* actor = form ? form->As<RE::Actor>() : nullptr;
     if (actor) {
-        data.manualOverrideContext = ResolveContextHierarchy(ExecutionQueue::GetSingleton()->GatherCurrentContext());
+        const bool isPlayer = actor->IsPlayerRef() || a_actorID == 0x00000007 || a_actorID == 0x00000014;
+        data.manualOverrideContext = ResolveContextHierarchy(ExecutionQueue::GetSingleton()->GatherActorContext(actor, isPlayer));
     } else {
         data.manualOverrideContext = ContextFlags::Default;
     }
