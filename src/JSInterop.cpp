@@ -248,13 +248,9 @@ void SetupStudioCameraAndControls(bool enableStudio) {
             return;
         }
         RestoreStudioActors();
-        if (!isMenuOpen.load(std::memory_order_acquire)) {
-            auto controlMap = RE::ControlMap::GetSingleton();
-            if (controlMap) {
-                controlMap->ToggleControls(RE::ControlMap::UEFlag::kAll, true);
-            }
-            SetCameraInputHandlingEnabled(true);
-        }
+        // InputHandler owns the exact pre-wheel input snapshot.  Do not enable
+        // every control here: another menu or mod may intentionally have had
+        // some controls disabled before Studio mode opened.
         auto cam = RE::PlayerCamera::GetSingleton();
         if (cam && g_hasSavedCameraState && cam->currentState) {
             if (cam->currentState->id == RE::CameraState::kThirdPerson || cam->currentState->id == RE::CameraState::kAutoVanity) {
@@ -1836,19 +1832,36 @@ void RemoveItemFromSlotListener(const char* data) {
         }
 
         if (rawID == 0) return;
+        uint16_t reqUniqueID = req.value("uniqueID", static_cast<uint16_t>(0));
+        RE::FormID reqEnchantmentID = req.value("enchantmentID", static_cast<RE::FormID>(0));
+        std::string reqCustomName = req.value("customName", "");
 
-        SKSE::GetTaskInterface()->AddTask([wheelIdx, slotIdx, rawID]() {
+        SKSE::GetTaskInterface()->AddTask([wheelIdx, slotIdx, rawID, reqUniqueID, reqEnchantmentID, reqCustomName]() {
             std::lock_guard<std::recursive_mutex> lock(g_dataMutex);
             auto& wheels = g_manager.GetActiveWheels();
             if (wheelIdx < wheels.size() && slotIdx < wheels[wheelIdx].slots.size()) {
                 if (wheels[wheelIdx].slots[slotIdx].outfit.has_value()) {
                     auto& itemVec = wheels[wheelIdx].slots[slotIdx].outfit->itemIDs;
-                    itemVec.erase(std::remove(itemVec.begin(), itemVec.end(), rawID), itemVec.end());
-
                     auto& itemsList = wheels[wheelIdx].slots[slotIdx].outfit->items;
-                    itemsList.erase(std::remove_if(itemsList.begin(), itemsList.end(), [rawID](const OutfitItem& itm) {
+                    auto exact = std::find_if(itemsList.begin(), itemsList.end(), [&](const OutfitItem& itm) {
+                        return itm.formID == rawID &&
+                            itm.uniqueID == reqUniqueID &&
+                            itm.enchantmentID == reqEnchantmentID &&
+                            itm.customName == reqCustomName;
+                    });
+                    if (exact == itemsList.end()) {
+                        exact = std::find_if(itemsList.begin(), itemsList.end(), [rawID](const OutfitItem& itm) {
+                            return itm.formID == rawID;
+                        });
+                    }
+                    if (exact != itemsList.end()) itemsList.erase(exact);
+
+                    bool stillHasForm = std::any_of(itemsList.begin(), itemsList.end(), [rawID](const OutfitItem& itm) {
                         return itm.formID == rawID;
-                    }), itemsList.end());
+                    });
+                    if (!stillHasForm) {
+                        itemVec.erase(std::remove(itemVec.begin(), itemVec.end(), rawID), itemVec.end());
+                    }
 
                     SaveDataInternal();
                     RE::DebugNotification("Item removed from outfit!");
@@ -1943,20 +1956,24 @@ void ExportConfigListener(const char* data) {
             localtime_s(&tm, &now);
             char buf[64];
             std::strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &tm);
-            std::string backupPath = "Data/SKSE/Plugins/backups/OutfitWheeler_" + std::string(buf) + ".json";
+            auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count() % 1000;
+            std::string backupPath = "Data/SKSE/Plugins/backups/OutfitWheeler_" + std::string(buf) + "_" + std::to_string(millis) + ".json";
 
             std::ofstream out(backupPath);
+            bool success = false;
             if (out.is_open()) {
                 out << jsonStr;
                 out.close();
-                RE::DebugNotification(("Config backed up to: " + backupPath).c_str());
+                success = out.good();
+                if (success) RE::DebugNotification(("Config backed up to: " + backupPath).c_str());
             }
 
             if (PrismaUI && view != 0) {
                 json res;
-                res["success"] = true;
+                res["success"] = success;
                 res["path"] = backupPath;
-                res["configJson"] = jsonStr;
+                if (success) res["configJson"] = jsonStr;
                 PrismaUI->InteropCall(view, "onConfigExported", res.dump().c_str());
             }
         });
@@ -2107,19 +2124,22 @@ void ClearThumbnailCacheListener(const char* data) {
     try {
         std::filesystem::path thumbDir = "Data/PrismaUI/views/PrismaOutfitWheel/thumbnails";
         std::error_code ec;
+        bool hadError = false;
         uint32_t removed = 0;
         if (std::filesystem::exists(thumbDir, ec) && std::filesystem::is_directory(thumbDir, ec)) {
             for (const auto& entry : std::filesystem::directory_iterator(thumbDir, ec)) {
                 if (entry.is_regular_file(ec) && entry.path().extension() == ".png") {
-                    std::filesystem::remove(entry.path(), ec);
-                    ++removed;
+                    ec.clear();
+                    if (std::filesystem::remove(entry.path(), ec) && !ec) ++removed;
+                    if (ec) hadError = true;
                 }
             }
         }
+        if (ec) hadError = true;
         OutfitWheeler::Thumbnail::ThumbnailDiskCache::GetSingleton().RescanCache();
         if (PrismaUI && view != 0) {
             json res;
-            res["success"] = true;
+            res["success"] = !hadError;
             res["removed"] = removed;
             PrismaUI->InteropCall(view, "onThumbnailCacheCleared", res.dump().c_str());
         }
@@ -2174,6 +2194,10 @@ void RequestThumbnailListener(const char* data) {
                     auto* form = RE::TESForm::LookupByID(rID);
                     if (auto* bound = form ? form->As<RE::TESBoundObject>() : nullptr) {
                         bounds.push_back(bound);
+                    } else {
+                        // Resolve every frontend request. Otherwise the UI can
+                        // retain an invalid ID in its dedupe state forever.
+                        NotifyThumbnailFailed(rID);
                     }
                 }
                 if (!bounds.empty()) {

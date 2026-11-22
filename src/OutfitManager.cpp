@@ -29,6 +29,8 @@
 
 OutfitManager g_manager;
 std::recursive_mutex g_dataMutex;
+static std::mutex g_saveFileMutex;
+static std::atomic<uint64_t> g_asyncSaveGeneration{ 0 };
 
 static const std::string g_savePath = "Data/SKSE/Plugins/OutfitWheelerData.json";
 static const std::string g_legacySavePath1 = "Data/SKSE/Plugins/PrismaOutfitWheel.json";
@@ -231,9 +233,12 @@ static json SerializeFormID(RE::FormID formID) {
         }
     }
 
+    // Dynamic/temporary forms (normally 0xFFxxxxxx) do not belong to
+    // Skyrim.esm.  Labelling them as such can resolve an unrelated vanilla
+    // form after a load-order/session change.  Keep only the raw fallback.
     return json{
-        {"plugin", "Skyrim.esm"},
-        {"localID", FormatFormID(formID & 0x00FFFFFF)},
+        {"plugin", ""},
+        {"localID", "0x00000000"},
         {"rawID", static_cast<uint32_t>(formID)}
     };
 }
@@ -252,8 +257,12 @@ static json SerializeOutfitItem(const OutfitItem& itm) {
     }
     j["uniqueID"] = itm.uniqueID;
     j["enchantmentID"] = static_cast<uint32_t>(itm.enchantmentID);
+    if (itm.enchantmentID != 0) {
+        j["enchantmentMeta"] = SerializeFormID(itm.enchantmentID);
+    }
     std::string safeName = (itm.customName == "Apparel") ? "" : itm.customName;
     j["customName"] = SanitizeUtf8(safeName);
+    j["wornLeft"] = itm.isWornLeft;
     return j;
 }
 
@@ -318,12 +327,22 @@ static OutfitItem DeserializeOutfitItem(const json& jItem) {
     itm.formID = DeserializeFormID(jItem);
     if (jItem.is_object()) {
         itm.uniqueID = jItem.value("uniqueID", static_cast<uint16_t>(0));
-        itm.enchantmentID = static_cast<RE::FormID>(jItem.value("enchantmentID", static_cast<uint32_t>(0)));
+        if (jItem.contains("enchantmentMeta")) {
+            itm.enchantmentID = DeserializeFormID(jItem["enchantmentMeta"]);
+        }
+        if (itm.enchantmentID == 0) {
+            // Backward compatibility with pre-metadata saves.
+            RE::FormID legacyEnchantment = static_cast<RE::FormID>(jItem.value("enchantmentID", static_cast<uint32_t>(0)));
+            if (legacyEnchantment != 0 && RE::TESForm::LookupByID(legacyEnchantment)) {
+                itm.enchantmentID = legacyEnchantment;
+            }
+        }
         itm.customName = jItem.value("customName", "");
         if (itm.customName == "Apparel") {
             itm.customName = "";
         }
         itm.pluginName = jItem.value("plugin", "");
+        itm.isWornLeft = jItem.value("wornLeft", false);
         if (jItem.contains("localID")) {
             if (jItem.at("localID").is_number_unsigned() || jItem.at("localID").is_number_integer()) {
                 itm.localFormID = jItem.at("localID").get<uint32_t>();
@@ -445,16 +464,6 @@ static ActorWheelProfile DeserializeProfile(const json& profJson) {
                             }
                         }
                         s.outfit = o;
-                    } else {
-                        Outfit o;
-                        o.name = "Outfit " + std::to_string(sIdx + 1);
-                        o.contextTag = "";
-                        o.preferenceStars = 3;
-                        o.controlState = ControlState::Normal;
-                        o.isAddon = false;
-                        o.icon = "";
-                        o.color = sJson.value("color", "");
-                        s.outfit = o;
                     }
                     w.slots.push_back(s);
                     sIdx++;
@@ -490,6 +499,8 @@ static ActorWheelProfile DeserializeProfile(const json& profJson) {
 void SaveDataInternal() {
     try {
         std::lock_guard<std::recursive_mutex> lock(g_dataMutex);
+        std::lock_guard<std::mutex> fileLock(g_saveFileMutex);
+        g_asyncSaveGeneration.fetch_add(1, std::memory_order_acq_rel);
         json root;
         root["activeTargetActorID"] = static_cast<uint32_t>(g_manager.activeTargetActorID);
         root["wardrobeContainerFormID"] = 0;
@@ -523,6 +534,12 @@ void SaveDataInternal() {
         settingsJson["autoHomeEnabled"] = g_autoHomeEnabled.load(std::memory_order_relaxed);
         settingsJson["autoCombatEnabled"] = g_autoCombatEnabled.load(std::memory_order_relaxed);
         settingsJson["autoSwimEnabled"] = g_autoSwimEnabled.load(std::memory_order_relaxed);
+        settingsJson["themeAccentColor"] = g_themeAccentColor;
+        settingsJson["themeBgColor"] = g_themeBgColor;
+        settingsJson["themeTextColor"] = g_themeTextColor;
+        settingsJson["themeDepth"] = g_themeDepth;
+        settingsJson["themePreset"] = g_themePreset;
+        settingsJson["showItemPreviews"] = g_showItemPreviews.load(std::memory_order_relaxed);
         root["settings"] = settingsJson;
 
         std::filesystem::create_directories("Data/SKSE/Plugins");
@@ -555,8 +572,12 @@ void SaveDataInternal() {
 void SaveDataAsync() {
     try {
         std::string jsonStr;
+        uint64_t saveGeneration = 0;
         {
             std::lock_guard<std::recursive_mutex> lock(g_dataMutex);
+            // Allocate the generation while taking the snapshot.  Assigning it
+            // after releasing this lock can label an older snapshot as newer.
+            saveGeneration = g_asyncSaveGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
             json root;
             root["activeTargetActorID"] = static_cast<uint32_t>(g_manager.activeTargetActorID);
             root["wardrobeContainerFormID"] = 0;
@@ -590,13 +611,23 @@ void SaveDataAsync() {
             settingsJson["autoHomeEnabled"] = g_autoHomeEnabled.load(std::memory_order_relaxed);
             settingsJson["autoCombatEnabled"] = g_autoCombatEnabled.load(std::memory_order_relaxed);
             settingsJson["autoSwimEnabled"] = g_autoSwimEnabled.load(std::memory_order_relaxed);
+            settingsJson["themeAccentColor"] = g_themeAccentColor;
+            settingsJson["themeBgColor"] = g_themeBgColor;
+            settingsJson["themeTextColor"] = g_themeTextColor;
+            settingsJson["themeDepth"] = g_themeDepth;
+            settingsJson["themePreset"] = g_themePreset;
+            settingsJson["showItemPreviews"] = g_showItemPreviews.load(std::memory_order_relaxed);
             root["settings"] = settingsJson;
 
             jsonStr = root.dump(-1, ' ', false, json::error_handler_t::replace);
         }
 
-        std::thread([jsonContent = std::move(jsonStr)]() {
+        std::thread([jsonContent = std::move(jsonStr), saveGeneration]() {
             try {
+                std::lock_guard<std::mutex> fileLock(g_saveFileMutex);
+                // A newer snapshot already exists.  Never let an older thread
+                // overwrite it merely because it acquired the file lock late.
+                if (saveGeneration != g_asyncSaveGeneration.load(std::memory_order_acquire)) return;
                 std::filesystem::create_directories("Data/SKSE/Plugins");
 
                 if (std::filesystem::exists(g_savePath)) {
@@ -701,6 +732,10 @@ void LoadData() {
         if (root.is_discarded()) return;
 
         g_manager.wardrobeContainerFormID = 0;
+        if (root.contains("activeTargetActorID") && root["activeTargetActorID"].is_number_unsigned()) {
+            RE::FormID loadedTarget = root["activeTargetActorID"].get<RE::FormID>();
+            g_manager.activeTargetActorID = (loadedTarget == 0 || loadedTarget == 0x00000014) ? 0x00000007 : loadedTarget;
+        }
 
         if (root.contains("actors") && root["actors"].is_object()) {
             g_manager.actorProfiles.clear();
@@ -771,6 +806,9 @@ void LoadData() {
         }
 
         g_manager.GetProfile(0x00000007);
+        if (!g_manager.actorProfiles.contains(g_manager.activeTargetActorID)) {
+            g_manager.activeTargetActorID = 0x00000007;
+        }
         SyncWheelOutfitsToAdaptiveWardrobe();
     } catch (...) {}
 }
@@ -924,6 +962,12 @@ std::string ExportConfigToString() {
         settingsJson["autoHomeEnabled"] = g_autoHomeEnabled.load(std::memory_order_relaxed);
         settingsJson["autoCombatEnabled"] = g_autoCombatEnabled.load(std::memory_order_relaxed);
         settingsJson["autoSwimEnabled"] = g_autoSwimEnabled.load(std::memory_order_relaxed);
+        settingsJson["themeAccentColor"] = g_themeAccentColor;
+        settingsJson["themeBgColor"] = g_themeBgColor;
+        settingsJson["themeTextColor"] = g_themeTextColor;
+        settingsJson["themeDepth"] = g_themeDepth;
+        settingsJson["themePreset"] = g_themePreset;
+        settingsJson["showItemPreviews"] = g_showItemPreviews.load(std::memory_order_relaxed);
         root["settings"] = settingsJson;
 
         return root.dump(2, ' ', false, json::error_handler_t::replace);
@@ -942,11 +986,20 @@ bool ImportConfigFromString(const std::string& jsonStr) {
         if (root.contains("actors") && root["actors"].is_object()) {
             g_manager.actorProfiles.clear();
             for (auto& [keyStr, actorDataJson] : root["actors"].items()) {
-                RE::FormID aID = 0x00000007;
+                RE::FormID aID = 0;
 
                 if (actorDataJson.is_object() && actorDataJson.contains("formMeta")) {
                     RE::FormID resolvedActor = DeserializeFormID(actorDataJson["formMeta"]);
                     if (resolvedActor != 0) aID = resolvedActor;
+                }
+
+                if (aID == 0) {
+                    try {
+                        std::string rawKey = keyStr;
+                        if (rawKey.rfind("0x", 0) == 0 || rawKey.rfind("0X", 0) == 0) rawKey = rawKey.substr(2);
+                        RE::FormID fallback = static_cast<RE::FormID>(std::stoul(rawKey, nullptr, 16));
+                        if (fallback != 0) aID = fallback;
+                    } catch (...) {}
                 }
 
                 if (aID == 0 || aID == 0x00000014) {
@@ -970,6 +1023,15 @@ bool ImportConfigFromString(const std::string& jsonStr) {
             g_manager.actorProfiles[0x00000007] = DeserializeProfile(root);
         }
 
+        if (root.contains("activeTargetActorID") && root["activeTargetActorID"].is_number_unsigned()) {
+            RE::FormID importedTarget = root["activeTargetActorID"].get<RE::FormID>();
+            if (importedTarget != 0 && importedTarget != 0x00000014 && g_manager.actorProfiles.contains(importedTarget)) {
+                g_manager.activeTargetActorID = importedTarget;
+            } else {
+                g_manager.activeTargetActorID = 0x00000007;
+            }
+        }
+
         if (root.contains("settings") && root["settings"].is_object()) {
             auto& s = root["settings"];
             if (s.contains("editKey") && s["editKey"].is_number()) g_editKey = s["editKey"].get<uint32_t>();
@@ -979,6 +1041,24 @@ bool ImportConfigFromString(const std::string& jsonStr) {
             if (s.contains("gamepadPlayKey") && s["gamepadPlayKey"].is_number()) g_gamepadPlayKey = s["gamepadPlayKey"].get<uint32_t>();
             if (s.contains("gamepadPlayModifier") && s["gamepadPlayModifier"].is_number()) g_gamepadPlayModifier = s["gamepadPlayModifier"].get<uint32_t>();
             if (s.contains("wheelScale") && s["wheelScale"].is_number()) g_wheelScale = s["wheelScale"].get<float>();
+            if (s.contains("wheelOffsetX") && s["wheelOffsetX"].is_number()) g_wheelOffsetX = s["wheelOffsetX"].get<float>();
+            if (s.contains("wheelOffsetY") && s["wheelOffsetY"].is_number()) g_wheelOffsetY = s["wheelOffsetY"].get<float>();
+            if (s.contains("uiScale") && s["uiScale"].is_number()) g_uiScale = s["uiScale"].get<float>();
+            if (s.contains("editUiMode") && s["editUiMode"].is_number()) g_editUiMode = s["editUiMode"].get<uint32_t>();
+            if (s.contains("thumbstickDeadzone") && s["thumbstickDeadzone"].is_number()) g_thumbstickDeadzone = s["thumbstickDeadzone"].get<float>();
+            if (s.contains("autoCloseOnEquip") && s["autoCloseOnEquip"].is_boolean()) g_autoCloseOnEquip.store(s["autoCloseOnEquip"].get<bool>());
+            if (s.contains("autoStashEnabled") && s["autoStashEnabled"].is_boolean()) g_autoStashEnabled.store(s["autoStashEnabled"].get<bool>());
+            if (s.contains("autoSystemEnabled") && s["autoSystemEnabled"].is_boolean()) g_autoSystemEnabled.store(s["autoSystemEnabled"].get<bool>());
+            if (s.contains("autoCityEnabled") && s["autoCityEnabled"].is_boolean()) g_autoCityEnabled.store(s["autoCityEnabled"].get<bool>());
+            if (s.contains("autoHomeEnabled") && s["autoHomeEnabled"].is_boolean()) g_autoHomeEnabled.store(s["autoHomeEnabled"].get<bool>());
+            if (s.contains("autoCombatEnabled") && s["autoCombatEnabled"].is_boolean()) g_autoCombatEnabled.store(s["autoCombatEnabled"].get<bool>());
+            if (s.contains("autoSwimEnabled") && s["autoSwimEnabled"].is_boolean()) g_autoSwimEnabled.store(s["autoSwimEnabled"].get<bool>());
+            if (s.contains("themeAccentColor") && s["themeAccentColor"].is_string()) g_themeAccentColor = s["themeAccentColor"].get<std::string>();
+            if (s.contains("themeBgColor") && s["themeBgColor"].is_string()) g_themeBgColor = s["themeBgColor"].get<std::string>();
+            if (s.contains("themeTextColor") && s["themeTextColor"].is_string()) g_themeTextColor = s["themeTextColor"].get<std::string>();
+            if (s.contains("themeDepth") && s["themeDepth"].is_number()) g_themeDepth = s["themeDepth"].get<float>();
+            if (s.contains("themePreset") && s["themePreset"].is_string()) g_themePreset = s["themePreset"].get<std::string>();
+            if (s.contains("showItemPreviews") && s["showItemPreviews"].is_boolean()) g_showItemPreviews.store(s["showItemPreviews"].get<bool>());
             if (s.contains("themeHex") && s["themeHex"].is_string()) g_themeAccentColor = s["themeHex"].get<std::string>();
             if (s.contains("themeBgColor") && s["themeBgColor"].is_string()) g_themeBgColor = s["themeBgColor"].get<std::string>();
             if (s.contains("themeTextColor") && s["themeTextColor"].is_string()) g_themeTextColor = s["themeTextColor"].get<std::string>();
@@ -1990,7 +2070,8 @@ std::string GetWheelJsonInternal(bool isEditMode) {
                             }
                         }
                     }
-                    isWorn = (validCount > 0 && matches == validCount);
+                    isWorn = (validCount > 0 && matches == validCount &&
+                        (isAddon || equippedEntries.size() == validCount));
                 } else {
                     size_t validCount = 0;
                     for (RE::FormID fID : slot.outfit->itemIDs) {
@@ -2003,7 +2084,8 @@ std::string GetWheelJsonInternal(bool isEditMode) {
                             }
                         }
                     }
-                    isWorn = (validCount > 0 && matches == validCount);
+                    isWorn = (validCount > 0 && matches == validCount &&
+                        (isAddon || equippedEntries.size() == validCount));
                 }
 
                 if (!isWorn && !isAddon) {

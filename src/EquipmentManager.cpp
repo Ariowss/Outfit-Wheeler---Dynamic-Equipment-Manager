@@ -414,14 +414,15 @@ bool MatchesWornEntry(const InventoryWornEntry& entry, const OutfitItem& target)
         }
     }
 
-    if (target.uniqueID != 0 && entry.extraList) {
-        auto* xUID = entry.extraList->GetByType<RE::ExtraUniqueID>();
-        if (xUID && xUID->uniqueID != target.uniqueID) return false;
-    }
+    // ExtraUniqueID is runtime/container identity, not a stable save-game key.
+    // Skyrim can regenerate it between sessions. Form, enchantment and custom
+    // name remain authoritative; an exact UID is only a selection preference
+    // in FindBestMatchingExtraList.
 
-    if (!target.customName.empty() && entry.extraList) {
+    if (!target.customName.empty()) {
+        if (!entry.extraList) return false;
         std::string wornCustom = GetTrueItemCustomName(entry.extraList);
-        if (!wornCustom.empty() && wornCustom != target.customName) return false;
+        if (wornCustom != target.customName) return false;
     }
 
     if (entry.extraList && SafeValidateAndCleanExtraData(entry.extraList) == 1) {
@@ -509,8 +510,6 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
         if (!target.customName.empty()) {
             if (candCustom == target.customName) {
                 score += 10000;
-            } else if (candCustom.empty()) {
-                score += 1000;
             } else {
                 continue;
             }
@@ -532,7 +531,7 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
         }
     }
 
-    if (!bestCandidate && target.enchantmentID == 0) {
+    if (!bestCandidate && target.enchantmentID == 0 && target.uniqueID == 0 && target.customName.empty()) {
         for (auto* xList : candLists) {
             if (xList && !xList->HasType(RE::ExtraDataType::kWorn) && !xList->HasType(RE::ExtraDataType::kWornLeft)) {
                 auto* candEnch = GetTrueItemEnchantment(xList, boundObj);
@@ -544,6 +543,15 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
     }
 
     return bestCandidate;
+}
+
+static bool RequiresSpecificExtraList(const OutfitItem& target, RE::TESBoundObject* boundObj) {
+    // Unique IDs may be regenerated after loading a save, so UID alone must
+    // not prevent a stable form/enchantment/name fallback.
+    if (!target.customName.empty()) return true;
+    if (target.enchantmentID == 0) return false;
+    auto* baseEnchantment = GetTrueItemEnchantment(nullptr, boundObj);
+    return !baseEnchantment || baseEnchantment->GetFormID() != target.enchantmentID;
 }
 
 static void InvokeRemoveItem(RE::TESObjectREFR* a_container, RE::TESBoundObject* a_obj, int32_t a_count, RE::ExtraDataList* a_xList, RE::TESObjectREFR* a_target) {
@@ -589,7 +597,7 @@ void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE:
     if (!targetActor || !targetActor->Is3DLoaded() || targetActor->IsDead()) return;
 
     auto* player = RE::PlayerCharacter::GetSingleton();
-    if (!player || (targetActor != player && !targetActor->IsPlayerRef())) return;
+    if (!player) return;
 
     auto* wardrobe = GetWardrobeContainer();
     if (!wardrobe) return;
@@ -712,14 +720,6 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
         }
     }
 
-    if (targetActor != player && targetActor->IsPlayerTeammate()) {
-        auto* base = targetActor->GetActorBase();
-        if (base) {
-            base->defaultOutfit = nullptr;
-            base->sleepOutfit = nullptr;
-        }
-    }
-
     for (const auto& entry : currentlyWornEntries) {
         if (!entry.object || !IsPureApparel(entry.object)) continue;
 
@@ -750,6 +750,7 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
             auto it = wardrobeInv.find(boundObj);
             if (it != wardrobeInv.end() && it->second.first > 0) {
                 RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), itm, boundObj);
+                if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
                 SafeRemoveItem(wardrobe, boundObj, 1, xList, targetActor);
                 it->second.first--;
             }
@@ -766,10 +767,15 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
             if (!boundObj) continue;
 
             auto targetIt = targetInv.find(boundObj);
-            if (targetIt == targetInv.end() || targetIt->second.first <= 0) {
+            bool targetHasDesiredItem = targetIt != targetInv.end() && targetIt->second.first > 0;
+            if (targetHasDesiredItem && RequiresSpecificExtraList(itm, boundObj)) {
+                targetHasDesiredItem = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
+            }
+            if (!targetHasDesiredItem) {
                 auto playerIt = playerInv.find(boundObj);
                 if (playerIt != playerInv.end() && playerIt->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(playerIt->second.second.get(), itm, boundObj);
+                    if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
                     SafeRemoveItem(player, boundObj, 1, xList, targetActor);
                     playerIt->second.first--;
                 }
@@ -1213,6 +1219,7 @@ void StashSlotOutfit(size_t wheelIdx, size_t slotIdx) {
                 auto it = actorInv.find(bound);
                 if (it != actorInv.end() && it->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), targetItem, bound);
+                    if (!xList && RequiresSpecificExtraList(targetItem, bound)) continue;
                     if (xList) {
                         SafeStripContainerWornFlags(xList);
                         if (!HasMeaningfulContainerExtraData(xList) || SafeValidateAndCleanExtraData(xList) != 1) {
@@ -1265,6 +1272,7 @@ void RetrieveSlotOutfit(size_t wheelIdx, size_t slotIdx) {
                 auto it = wardrobeInv.find(bound);
                 if (it != wardrobeInv.end() && it->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), targetItem, bound);
+                    if (!xList && RequiresSpecificExtraList(targetItem, bound)) continue;
                     SafeRemoveItem(wardrobe, bound, 1, xList, targetActor);
                 }
             }
