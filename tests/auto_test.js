@@ -436,6 +436,25 @@ runTest('Regression 18: thumbnail queue is lossless and rendering avoids forced 
     assert.ok(app.includes('thumbnailRequestTimes'), 'Frontend dedupe must expire unanswered requests');
 });
 
+runTest('Regression 19: v4.3 fixes auto-equip addons, added wheel slots, follower unequip stash, and version', () => {
+    const types = fs.readFileSync(path.resolve(__dirname, '../src/AdaptiveWardrobeTypes.h'), 'utf8');
+    const outfitMgr = fs.readFileSync(path.resolve(__dirname, '../src/OutfitManager.cpp'), 'utf8');
+    const equipMgr = fs.readFileSync(path.resolve(__dirname, '../src/EquipmentManager.cpp'), 'utf8');
+    const queue = fs.readFileSync(path.resolve(__dirname, '../src/ExecutionQueue.cpp'), 'utf8');
+    const interop = fs.readFileSync(path.resolve(__dirname, '../src/JSInterop.cpp'), 'utf8');
+    const xmakeLua = fs.readFileSync(path.resolve(__dirname, '../xmake.lua'), 'utf8');
+    const mainCpp = fs.readFileSync(path.resolve(__dirname, '../src/main.cpp'), 'utf8');
+
+    assert.ok(types.includes('bool isAddon = false;'), 'AdaptiveOutfit must track isAddon');
+    assert.ok(outfitMgr.includes('ao.isAddon = slot.outfit->isAddon;'), 'SyncWheelOutfitsToAdaptiveWardrobe must propagate isAddon');
+    assert.ok(queue.includes('PerformAddonOverlayEquip'), 'Auto-equip and reapply must overlay addons without stripping base apparel');
+    assert.ok(!equipMgr.includes('if (targetActor == player) {\n                AutoStashInactiveSlotItems(targetActor, &knownWornIDs);'), 'Follower unequip must also stash inactive items');
+    assert.ok(/TESActorLocationChangeEvent[\s\S]*QueueManagedOutfitReapply\(\);/.test(queue), 'Location changes must trigger managed outfit reapply');
+    assert.ok(/AddSlotListener[\s\S]*s\.outfit = o;/.test(interop), 'Newly added wheel slots must initialize outfit metadata so they render in play mode');
+    assert.ok(xmakeLua.includes('set_version("4.3.0")'), 'Build version must be 4.3.0');
+    assert.ok(mainCpp.includes('v4.3.0'), 'Startup log must report v4.3.0');
+});
+
 console.log(`\n========================================`);
 console.log(`Test Results: ${passedTests} / ${totalTests} Passed`);
 console.log(`========================================`);
