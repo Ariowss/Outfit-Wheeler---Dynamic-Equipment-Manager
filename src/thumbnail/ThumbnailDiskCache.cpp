@@ -66,7 +66,9 @@ namespace OutfitWheeler::Thumbnail
             }
         }
         char buf[32];
-        snprintf(buf, sizeof(buf), "_%08X.png", localFormID);
+        // Bump the renderer revision when thumbnail semantics change so stale or
+        // corrupt images are regenerated without destructively deleting user data.
+        snprintf(buf, sizeof(buf), "_v2_%08X.png", localFormID);
         return cleanMod + buf;
     }
 

@@ -32,48 +32,31 @@ namespace OutfitWheeler::Thumbnail
         if (!a_item) return "";
 
         if (auto* armor = a_item->As<RE::TESObjectARMO>()) {
-            auto isClutterModel = [](const char* m) {
-                if (!m || m[0] == '\0') return true;
-                std::string s = m;
-                std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                return s.find("clutter\\") != std::string::npos ||
-                       s.find("clutter/") != std::string::npos ||
-                       s.find("wolfpelt") != std::string::npos ||
-                       s.find("foxpelt") != std::string::npos ||
-                       s.find("pelts\\") != std::string::npos ||
-                       s.find("pelts/") != std::string::npos;
-            };
-
-            const char* femaleWorld = armor->worldModels[RE::TESBipedModelForm::Sexes::kFemale].GetModel();
-            if (femaleWorld && femaleWorld[0] != '\0' && !isClutterModel(femaleWorld)) {
-                return femaleWorld;
-            }
-
             const char* maleWorld = armor->worldModels[RE::TESBipedModelForm::Sexes::kMale].GetModel();
-            if (maleWorld && maleWorld[0] != '\0' && !isClutterModel(maleWorld)) {
-                return maleWorld;
+            const char* femaleWorld = armor->worldModels[RE::TESBipedModelForm::Sexes::kFemale].GetModel();
+
+            bool preferFemale = false;
+            if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                if (auto* base = player->GetActorBase()) {
+                    preferFemale = base->GetSex() == RE::SEX::kFemale;
+                }
             }
+
+            const char* preferredWorld = preferFemale ? femaleWorld : maleWorld;
+            const char* fallbackWorld = preferFemale ? maleWorld : femaleWorld;
+            if (preferredWorld && preferredWorld[0] != '\0') return preferredWorld;
+            if (fallbackWorld && fallbackWorld[0] != '\0') return fallbackWorld;
 
             for (auto* addon : armor->armorAddons) {
                 if (addon) {
                     const char* femaleModel = addon->bipedModels[RE::SEXES::kFemale].GetModel();
-                    if (femaleModel && femaleModel[0] != '\0' && !isClutterModel(femaleModel)) return femaleModel;
                     const char* maleModel = addon->bipedModels[RE::SEXES::kMale].GetModel();
-                    if (maleModel && maleModel[0] != '\0' && !isClutterModel(maleModel)) return maleModel;
+                    const char* preferredModel = preferFemale ? femaleModel : maleModel;
+                    const char* fallbackModel = preferFemale ? maleModel : femaleModel;
+                    if (preferredModel && preferredModel[0] != '\0') return preferredModel;
+                    if (fallbackModel && fallbackModel[0] != '\0') return fallbackModel;
                 }
             }
-
-            for (auto* addon : armor->armorAddons) {
-                if (addon) {
-                    const char* femaleModel = addon->bipedModels[RE::SEXES::kFemale].GetModel();
-                    if (femaleModel && femaleModel[0] != '\0') return femaleModel;
-                    const char* maleModel = addon->bipedModels[RE::SEXES::kMale].GetModel();
-                    if (maleModel && maleModel[0] != '\0') return maleModel;
-                }
-            }
-
-            if (femaleWorld && femaleWorld[0] != '\0') return femaleWorld;
-            if (maleWorld && maleWorld[0] != '\0') return maleWorld;
         }
 
         if (auto* weapon = a_item->As<RE::TESObjectWEAP>()) {
@@ -229,16 +212,6 @@ namespace OutfitWheeler::Thumbnail
 
         s_resolveCache[cacheKey] = norm;
         return norm;
-    }
-
-    static ID3D11ShaderResourceView* TextureSrv(RE::NiTexture* a_texture)
-    {
-        auto* src = netimmerse_cast<RE::NiSourceTexture*>(a_texture);
-        if (!src || !src->rendererTexture) {
-            return nullptr;
-        }
-        auto* rd = reinterpret_cast<RE::NiTexture::RendererData*>(src->rendererTexture);
-        return rd ? reinterpret_cast<ID3D11ShaderResourceView*>(rd->resourceView) : nullptr;
     }
 
     static DirectX::XMFLOAT4 GetPlayerHairColor()
@@ -573,18 +546,23 @@ namespace OutfitWheeler::Thumbnail
         std::string modelPath = ResolveModelPath(a_item);
         if (modelPath.empty()) return result;
 
+        for (char& c : modelPath) {
+            if (c == '/') c = '\\';
+        }
+        while (!modelPath.empty() && (modelPath.front() == '\\' || modelPath.front() == ' ')) {
+            modelPath.erase(0, 1);
+        }
+
         std::string lowerPath = modelPath;
         std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (lowerPath.rfind("meshes\\", 0) == 0 || lowerPath.rfind("meshes/", 0) == 0) {
+        if (lowerPath.rfind("meshes\\", 0) == 0) {
             modelPath = modelPath.substr(7);
-        } else if (lowerPath.rfind("\\meshes\\", 0) == 0 || lowerPath.rfind("/meshes/", 0) == 0) {
-            modelPath = modelPath.substr(8);
         }
 
         RE::NiPointer<RE::NiNode> rootNode;
         RE::BSModelDB::DBTraits::ArgsType args;
-        args.texLoadLevel = 3;
-        args.postProcess = true;
+        args.texLoadLevel = 0;
+        args.postProcess = false;
 
         auto err = RE::BSModelDB::Demand(modelPath.c_str(), rootNode, args);
         if ((err != RE::BSResource::ErrorCode::kNone || !rootNode) && lowerPath.rfind("meshes\\", 0) != 0) {
@@ -721,10 +699,6 @@ namespace OutfitWheeler::Thumbnail
                                 submesh.diffuseTexture = ResolveTexturePath(diffuse, modelPath);
                             }
                         }
-
-                        if (!matchingSwap && matBase->diffuseTexture) {
-                            submesh.textureSRV = TextureSrv(matBase->diffuseTexture.get());
-                        }
                     }
                 } else if (auto* effectProp = netimmerse_cast<RE::BSEffectShaderProperty*>(prop)) {
                     hasShaderProp = true;
@@ -735,15 +709,13 @@ namespace OutfitWheeler::Thumbnail
                         }
                     }
                 } else if (auto* alphaProp = netimmerse_cast<RE::NiAlphaProperty*>(prop)) {
-                    if (alphaProp->GetAlphaTesting() || alphaProp->GetAlphaBlending()) {
-                        submesh.hasAlphaTest = true;
-                    }
+                    submesh.hasAlphaTest = alphaProp->GetAlphaTesting();
+                    submesh.hasAlphaBlend = alphaProp->GetAlphaBlending();
                 }
             }
 
             if (matchingSwap && !matchingSwap->diffusePath.empty()) {
                 submesh.diffuseTexture = matchingSwap->diffusePath;
-                submesh.textureSRV = nullptr;
             }
 
             submesh.isHair = isHairSubmesh;
@@ -764,6 +736,7 @@ namespace OutfitWheeler::Thumbnail
                 uint32_t posOffset = rendererData->vertexDesc.GetAttributeOffset(RE::BSGraphics::Vertex::VA_POSITION);
                 uint32_t uvOffset = rendererData->vertexDesc.GetAttributeOffset(RE::BSGraphics::Vertex::VA_TEXCOORD0);
                 uint32_t nrmOffset = rendererData->vertexDesc.GetAttributeOffset(RE::BSGraphics::Vertex::VA_NORMAL);
+                bool hasPos = rendererData->vertexDesc.HasFlag(RE::BSGraphics::Vertex::VF_VERTEX);
                 bool hasUV = rendererData->vertexDesc.HasFlag(RE::BSGraphics::Vertex::VF_UV);
                 bool hasNormal = rendererData->vertexDesc.HasFlag(RE::BSGraphics::Vertex::VF_NORMAL);
                 bool fullPrec = PositionIsFullFloat(rendererData->vertexDesc, posOffset);
@@ -777,7 +750,12 @@ namespace OutfitWheeler::Thumbnail
                     }
                 }
 
-                if (vertexSize > 0 && numVerts > 0 && numTris > 0) {
+                uint32_t posBytesNeeded = fullPrec ? 12u : 6u;
+                bool posInBounds = dynPositions != nullptr || (hasPos && posOffset + posBytesNeeded <= vertexSize);
+                if (hasUV && uvOffset + 4u > vertexSize) hasUV = false;
+                if (hasNormal && nrmOffset + 3u > vertexSize) hasNormal = false;
+
+                if (vertexSize > 0 && numVerts > 0 && numTris > 0 && numVerts <= 100000 && numTris <= 100000 && posInBounds) {
                     submesh.vertices.resize(numVerts);
                     for (uint32_t v = 0; v < numVerts; ++v) {
                         const uint8_t* vertBytes = rendererData->rawVertexData + (v * vertexSize);
@@ -1184,7 +1162,7 @@ namespace OutfitWheeler::Thumbnail
         size_t nonBodyCount = 0;
         for (const auto& entry : extractedEntries) {
             if (!entry.isAbsoluteJunk && !entry.isBody) {
-                if (!entry.submesh.diffuseTexture.empty() || entry.submesh.textureSRV != nullptr) {
+                if (!entry.submesh.diffuseTexture.empty()) {
                     ++nonBodyCount;
                 }
             }
@@ -1224,7 +1202,7 @@ namespace OutfitWheeler::Thumbnail
 
         if (result.submeshes.empty()) {
             for (auto& entry : extractedEntries) {
-                if (entry.isAbsoluteJunk || entry.submesh.vertices.empty()) {
+                if (entry.submesh.vertices.empty()) {
                     continue;
                 }
                 if (entry.hasBound) {

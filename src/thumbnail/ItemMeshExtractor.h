@@ -21,8 +21,8 @@ namespace OutfitWheeler::Thumbnail
         std::vector<ItemVertex> vertices;
         std::vector<uint32_t> indices;
         std::string diffuseTexture;
-        ID3D11ShaderResourceView* textureSRV{ nullptr };
         bool hasAlphaTest{ false };
+        bool hasAlphaBlend{ false };
         bool isHair{ false };
         float tintColor[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
         float specularPower{ 24.0f };
