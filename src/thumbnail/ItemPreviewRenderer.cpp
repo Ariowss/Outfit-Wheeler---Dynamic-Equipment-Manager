@@ -5,6 +5,7 @@
 #include <RE/B/BSResourceNiBinaryStream.h>
 
 #include <d3dcompiler.h>
+#include <d3d11_4.h>
 #include <DirectXMath.h>
 #include <cstring>
 #include <cmath>
@@ -32,9 +33,11 @@ namespace OutfitWheeler::Thumbnail
             XMFLOAT3 eyePos;
             float specularStrength{ 0.18f };
             uint32_t hasAlphaTest{ 0 };
+            uint32_t hasAlphaBlend{ 0 };
             uint32_t isHair{ 0 };
             float specularPower{ 32.0f };
             float emissiveMultiple{ 0.0f };
+            float padding[3]{};
             XMFLOAT4 tintColor{ 1.0f, 1.0f, 1.0f, 1.0f };
             XMFLOAT4 emissiveColor{ 0.0f, 0.0f, 0.0f, 0.0f };
         };
@@ -49,9 +52,11 @@ cbuffer Params : register(b0)
     float3 EyePos;
     float SpecularStrength;
     uint HasAlphaTest;
+    uint HasAlphaBlend;
     uint IsHair;
     float SpecularPower;
     float EmissiveMultiple;
+    float3 Padding;
     float4 TintColor;
     float4 EmissiveColor;
 };
@@ -118,7 +123,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
     float3 lit = texColor.rgb * lighting + spec + emissive;
 
     float3 compressedColor = lit / (1.0 + lit * 0.18);
-    float outAlpha = (HasAlphaTest != 0) ? saturate(texColor.a * 1.35 + 0.10) : 1.0;
+    float outAlpha = (HasAlphaBlend != 0) ? saturate(texColor.a) : 1.0;
     return float4(saturate(compressedColor), outAlpha);
 }
 )";
@@ -151,16 +156,55 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         }
 
         if (screenW >= 3840 || screenH >= 2160) {
-            m_width = 1024;
-            m_height = 1024;
-        } else {
             m_width = 512;
             m_height = 512;
+        } else {
+            m_width = 256;
+            m_height = 256;
         }
 
         logger::info("[Thumbnail] Screen resolution: {}x{}, set thumbnail dimensions to {}x{}", screenW, screenH, m_width, m_height);
 
-        m_device = a_device;
+        m_ownsDevice = false;
+        const D3D_FEATURE_LEVEL featureLevels[] = {
+            D3D_FEATURE_LEVEL_11_1,
+            D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_10_0
+        };
+        ComPtr<ID3D11Device> isolatedDevice;
+        ComPtr<ID3D11DeviceContext> isolatedContext;
+        D3D_FEATURE_LEVEL achievedLevel = D3D_FEATURE_LEVEL_11_0;
+        HRESULT devHr = D3D11CreateDevice(
+            nullptr,
+            D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,
+            D3D11_CREATE_DEVICE_SINGLETHREADED,
+            featureLevels,
+            static_cast<UINT>(std::size(featureLevels)),
+            D3D11_SDK_VERSION,
+            &isolatedDevice,
+            &achievedLevel,
+            &isolatedContext);
+
+        if (SUCCEEDED(devHr) && isolatedDevice && isolatedContext) {
+            m_device = isolatedDevice;
+            m_context = isolatedContext;
+            m_ownsDevice = true;
+            logger::info("[Thumbnail] Initialized isolated offscreen D3D11 device");
+        } else {
+            m_device = a_device;
+            m_device->GetImmediateContext(&m_context);
+            if (m_context) {
+                ComPtr<ID3D11Multithread> multithread;
+                if (SUCCEEDED(m_context.As(&multithread)) && multithread) {
+                    multithread->SetMultithreadProtected(TRUE);
+                }
+            }
+            logger::warn("[Thumbnail] Isolated D3D11CreateDevice failed (0x{:08X}); using shared game device", static_cast<uint32_t>(devHr));
+        }
+
+        if (!m_device || !m_context) return false;
 
         D3D11_TEXTURE2D_DESC rtDesc{};
         rtDesc.Width = m_width;
@@ -310,7 +354,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
             return it->second.Get();
         }
 
-        if (m_textureCache.size() > 512) {
+        if (m_textureCache.size() > 32) {
             m_textureCache.clear();
         }
 
@@ -472,22 +516,16 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
                 uint32_t dxgi = *reinterpret_cast<const uint32_t*>(buffer.data() + 128);
                 format = static_cast<DXGI_FORMAT>(dxgi);
                 if (format == DXGI_FORMAT_BC1_UNORM || format == DXGI_FORMAT_BC1_UNORM_SRGB) {
-                    format = DXGI_FORMAT_BC1_UNORM;
                     blockSize = 8; isBC = true;
                 } else if (format == DXGI_FORMAT_BC2_UNORM || format == DXGI_FORMAT_BC2_UNORM_SRGB) {
-                    format = DXGI_FORMAT_BC2_UNORM;
                     blockSize = 16; isBC = true;
                 } else if (format == DXGI_FORMAT_BC3_UNORM || format == DXGI_FORMAT_BC3_UNORM_SRGB) {
-                    format = DXGI_FORMAT_BC3_UNORM;
                     blockSize = 16; isBC = true;
                 } else if (format == DXGI_FORMAT_BC4_UNORM || format == DXGI_FORMAT_BC4_SNORM) {
-                    format = DXGI_FORMAT_BC4_UNORM;
                     blockSize = 8; isBC = true;
                 } else if (format == DXGI_FORMAT_BC5_UNORM || format == DXGI_FORMAT_BC5_SNORM) {
-                    format = DXGI_FORMAT_BC5_UNORM;
                     blockSize = 16; isBC = true;
                 } else if (format == DXGI_FORMAT_BC7_UNORM || format == DXGI_FORMAT_BC7_UNORM_SRGB) {
-                    format = DXGI_FORMAT_BC7_UNORM;
                     blockSize = 16; isBC = true;
                 } else if (format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM) {
                     blockSize = 4; isBC = false;
@@ -575,71 +613,131 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         return srv.Get();
     }
 
+    void ItemPreviewRenderer::SavedPipelineState::Capture(ID3D11DeviceContext* a_ctx)
+    {
+        if (!a_ctx) return;
+        a_ctx->OMGetRenderTargets(1, &prevRTV, &prevDSV);
+        a_ctx->OMGetBlendState(&prevBlendState, prevBlendFactor, &prevSampleMask);
+        a_ctx->OMGetDepthStencilState(&prevDSS, &prevStencilRef);
+        a_ctx->RSGetState(&prevRS);
+        ID3D11ClassInstance* vsInst[1] = { nullptr };
+        UINT vsNum = 0;
+        a_ctx->VSGetShader(&prevVS, vsInst, &vsNum);
+        ID3D11ClassInstance* psInst[1] = { nullptr };
+        UINT psNum = 0;
+        a_ctx->PSGetShader(&prevPS, psInst, &psNum);
+        a_ctx->IAGetInputLayout(&prevLayout);
+        a_ctx->IAGetPrimitiveTopology(&prevTopology);
+        a_ctx->VSGetConstantBuffers(0, 1, &prevVSCB);
+        a_ctx->PSGetConstantBuffers(0, 1, &prevPSCB);
+        a_ctx->PSGetSamplers(0, 1, &prevSampler);
+        a_ctx->PSGetShaderResources(0, 1, &prevPSResource);
+        numViewports = 1;
+        a_ctx->RSGetViewports(&numViewports, &prevViewport);
+        active = true;
+    }
+
+    void ItemPreviewRenderer::SavedPipelineState::Restore(ID3D11DeviceContext* a_ctx)
+    {
+        if (!active || !a_ctx) return;
+        active = false;
+
+        ID3D11Buffer* nullVB[1] = { nullptr };
+        UINT zeroOffset = 0;
+        UINT zeroStride = 0;
+        a_ctx->IASetVertexBuffers(0, 1, nullVB, &zeroStride, &zeroOffset);
+        a_ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
+
+        if (prevPSResource) {
+            a_ctx->PSSetShaderResources(0, 1, &prevPSResource);
+            prevPSResource->Release();
+            prevPSResource = nullptr;
+        } else {
+            ID3D11ShaderResourceView* nullSRV[1] = { nullptr };
+            a_ctx->PSSetShaderResources(0, 1, nullSRV);
+        }
+
+        a_ctx->OMSetRenderTargets(1, &prevRTV, prevDSV);
+        if (prevRTV) { prevRTV->Release(); prevRTV = nullptr; }
+        if (prevDSV) { prevDSV->Release(); prevDSV = nullptr; }
+
+        a_ctx->OMSetBlendState(prevBlendState, prevBlendFactor, prevSampleMask);
+        if (prevBlendState) { prevBlendState->Release(); prevBlendState = nullptr; }
+
+        a_ctx->OMSetDepthStencilState(prevDSS, prevStencilRef);
+        if (prevDSS) { prevDSS->Release(); prevDSS = nullptr; }
+
+        a_ctx->RSSetState(prevRS);
+        if (prevRS) { prevRS->Release(); prevRS = nullptr; }
+
+        a_ctx->VSSetShader(prevVS, nullptr, 0);
+        if (prevVS) { prevVS->Release(); prevVS = nullptr; }
+
+        a_ctx->PSSetShader(prevPS, nullptr, 0);
+        if (prevPS) { prevPS->Release(); prevPS = nullptr; }
+
+        a_ctx->IASetInputLayout(prevLayout);
+        if (prevLayout) { prevLayout->Release(); prevLayout = nullptr; }
+
+        if (prevTopology != D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED) {
+            a_ctx->IASetPrimitiveTopology(prevTopology);
+        }
+
+        a_ctx->VSSetConstantBuffers(0, 1, &prevVSCB);
+        if (prevVSCB) { prevVSCB->Release(); prevVSCB = nullptr; }
+
+        a_ctx->PSSetConstantBuffers(0, 1, &prevPSCB);
+        if (prevPSCB) { prevPSCB->Release(); prevPSCB = nullptr; }
+
+        a_ctx->PSSetSamplers(0, 1, &prevSampler);
+        if (prevSampler) { prevSampler->Release(); prevSampler = nullptr; }
+
+        if (numViewports > 0) {
+            a_ctx->RSSetViewports(numViewports, &prevViewport);
+        } else {
+            a_ctx->RSSetViewports(0, nullptr);
+        }
+    }
+
+    void ItemPreviewRenderer::RestoreState(ID3D11DeviceContext* a_context)
+    {
+        m_savedState.Restore(a_context);
+    }
+
+    void ItemPreviewRenderer::EmergencyRestorePipeline()
+    {
+        if (m_ownsDevice) return;
+        if (!m_context) return;
+        RestoreState(m_context.Get());
+    }
+
     bool ItemPreviewRenderer::RenderItemToBuffer(RE::TESBoundObject* a_item,
                                                 std::vector<uint8_t>& outRgbaPixels,
                                                 uint32_t& outWidth,
                                                 uint32_t& outHeight)
     {
-        if (!m_initialized || !a_item) return false;
+        if (!m_initialized || !a_item || !m_context) return false;
 
-        auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-        if (!renderer) return false;
-
-        auto* rendererData = RE::BSGraphics::Renderer::GetRendererDataSingleton();
-        if (!rendererData || !rendererData->context) return false;
-
-        ID3D11DeviceContext* context = reinterpret_cast<ID3D11DeviceContext*>(rendererData->context);
+        ID3D11DeviceContext* context = m_context.Get();
 
         ItemModelData modelData = ItemMeshExtractor::ExtractItemModel(a_item);
         if (!modelData.valid || modelData.submeshes.empty()) return false;
 
-        ID3D11RenderTargetView* prevRTV = nullptr;
-        ID3D11DepthStencilView* prevDSV = nullptr;
-        context->OMGetRenderTargets(1, &prevRTV, &prevDSV);
+        if (!m_ownsDevice) {
+            m_savedState.Capture(context);
+        }
 
-        ID3D11BlendState* prevBlendState = nullptr;
-        float prevBlendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        UINT prevSampleMask = 0xFFFFFFFF;
-        context->OMGetBlendState(&prevBlendState, prevBlendFactor, &prevSampleMask);
-
-        ID3D11DepthStencilState* prevDSS = nullptr;
-        UINT prevStencilRef = 0;
-        context->OMGetDepthStencilState(&prevDSS, &prevStencilRef);
-
-        ID3D11RasterizerState* prevRS = nullptr;
-        context->RSGetState(&prevRS);
-
-        ID3D11VertexShader* prevVS = nullptr;
-        ID3D11ClassInstance* prevVSClassInstances[1] = { nullptr };
-        UINT prevVSNumInstances = 0;
-        context->VSGetShader(&prevVS, prevVSClassInstances, &prevVSNumInstances);
-
-        ID3D11PixelShader* prevPS = nullptr;
-        ID3D11ClassInstance* prevPSClassInstances[1] = { nullptr };
-        UINT prevPSNumInstances = 0;
-        context->PSGetShader(&prevPS, prevPSClassInstances, &prevPSNumInstances);
-
-        ID3D11InputLayout* prevLayout = nullptr;
-        context->IAGetInputLayout(&prevLayout);
-
-        D3D11_PRIMITIVE_TOPOLOGY prevTopology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-        context->IAGetPrimitiveTopology(&prevTopology);
-
-        ID3D11Buffer* prevVSCB = nullptr;
-        context->VSGetConstantBuffers(0, 1, &prevVSCB);
-
-        ID3D11Buffer* prevPSCB = nullptr;
-        context->PSGetConstantBuffers(0, 1, &prevPSCB);
-
-        ID3D11SamplerState* prevSampler = nullptr;
-        context->PSGetSamplers(0, 1, &prevSampler);
-
-        ID3D11ShaderResourceView* prevPSResource = nullptr;
-        context->PSGetShaderResources(0, 1, &prevPSResource);
-
-        D3D11_VIEWPORT prevViewport{};
-        UINT numViewports = 1;
-        context->RSGetViewports(&numViewports, &prevViewport);
+        struct StateScopeGuard
+        {
+            ItemPreviewRenderer* parent{ nullptr };
+            ID3D11DeviceContext* ctx{ nullptr };
+            ~StateScopeGuard()
+            {
+                if (parent && ctx && !parent->m_ownsDevice) {
+                    parent->RestoreState(ctx);
+                }
+            }
+        } stateGuard{ this, context };
 
         D3D11_VIEWPORT vp{};
         vp.Width = static_cast<float>(m_width);
@@ -655,6 +753,8 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         context->OMSetBlendState(m_blendState.Get(), blendFactor, 0xFFFFFFFF);
 
         float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
+        context->ClearDepthStencilView(m_depthStencilView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
         context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
         context->ClearDepthStencilView(m_depthStencilView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
@@ -758,6 +858,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
         for (const auto& submesh : modelData.submeshes) {
             if (submesh.vertices.empty() || submesh.indices.empty()) continue;
+            if (submesh.vertices.size() > 100000 || submesh.indices.size() > 300000) continue;
 
             D3D11_MAPPED_SUBRESOURCE cbMapped;
             if (SUCCEEDED(context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMapped))) {
@@ -768,6 +869,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
                 XMStoreFloat3(&pData->eyePos, eyePos);
                 pData->specularStrength = submesh.specularStrength;
                 pData->hasAlphaTest = submesh.hasAlphaTest ? 1 : 0;
+                pData->hasAlphaBlend = submesh.hasAlphaBlend ? 1 : 0;
                 pData->isHair = submesh.isHair ? 1 : 0;
                 pData->specularPower = submesh.specularPower;
                 pData->emissiveMultiple = submesh.emissiveMultiple;
@@ -808,9 +910,6 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
             if (!submesh.diffuseTexture.empty()) {
                 srv = GetOrCreateTexture(submesh.diffuseTexture);
             }
-            if (!srv && submesh.textureSRV) {
-                srv = submesh.textureSRV;
-            }
             if (!srv) {
                 srv = m_whiteTextureSRV.Get();
             }
@@ -820,19 +919,27 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         }
 
         context->CopyResource(m_stagingTexture.Get(), m_renderTargetTexture.Get());
-        context->Flush();
+
+        if (!m_ownsDevice) {
+            RestoreState(context);
+        }
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         bool readSuccess = false;
-        HRESULT mapHr = E_FAIL;
-        for (int retry = 0; retry < 2; ++retry) {
-            mapHr = context->Map(m_stagingTexture.Get(), 0, D3D11_MAP_READ, 0, &mapped);
-            if (SUCCEEDED(mapHr)) break;
-            if (mapHr != DXGI_ERROR_WAS_STILL_DRAWING) break;
-            context->Flush();
-            std::this_thread::yield();
-        }
+        HRESULT mapHr = context->Map(m_stagingTexture.Get(), 0, D3D11_MAP_READ, 0, &mapped);
         if (SUCCEEDED(mapHr)) {
+            struct UnmapScopeGuard
+            {
+                ID3D11DeviceContext* ctx{ nullptr };
+                ID3D11Resource* res{ nullptr };
+                ~UnmapScopeGuard()
+                {
+                    if (ctx && res) {
+                        ctx->Unmap(res, 0);
+                    }
+                }
+            } unmapGuard{ context, m_stagingTexture.Get() };
+
             outWidth = m_width;
             outHeight = m_height;
             outRgbaPixels.resize(m_width * m_height * 4);
@@ -842,63 +949,9 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
                             static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch,
                             m_width * 4);
             }
-            context->Unmap(m_stagingTexture.Get(), 0);
             readSuccess = true;
-        }
-
-        if (prevPSResource) {
-            context->PSSetShaderResources(0, 1, &prevPSResource);
-            prevPSResource->Release();
         } else {
-            ID3D11ShaderResourceView* nullSRV[1] = { nullptr };
-            context->PSSetShaderResources(0, 1, nullSRV);
-        }
-
-        context->OMSetRenderTargets(1, &prevRTV, prevDSV);
-        if (prevRTV) prevRTV->Release();
-        if (prevDSV) prevDSV->Release();
-
-        ID3D11Buffer* nullVB[1] = { nullptr };
-        UINT zeroOffset = 0;
-        UINT zeroStride = 0;
-        context->IASetVertexBuffers(0, 1, nullVB, &zeroStride, &zeroOffset);
-        context->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
-
-        context->OMSetBlendState(prevBlendState, prevBlendFactor, prevSampleMask);
-        if (prevBlendState) prevBlendState->Release();
-
-        context->OMSetDepthStencilState(prevDSS, prevStencilRef);
-        if (prevDSS) prevDSS->Release();
-
-        context->RSSetState(prevRS);
-        if (prevRS) prevRS->Release();
-
-        context->VSSetShader(prevVS, nullptr, 0);
-        if (prevVS) prevVS->Release();
-
-        context->PSSetShader(prevPS, nullptr, 0);
-        if (prevPS) prevPS->Release();
-
-        context->IASetInputLayout(prevLayout);
-        if (prevLayout) prevLayout->Release();
-
-        if (prevTopology != D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED) {
-            context->IASetPrimitiveTopology(prevTopology);
-        }
-
-        context->VSSetConstantBuffers(0, 1, &prevVSCB);
-        if (prevVSCB) prevVSCB->Release();
-
-        context->PSSetConstantBuffers(0, 1, &prevPSCB);
-        if (prevPSCB) prevPSCB->Release();
-
-        context->PSSetSamplers(0, 1, &prevSampler);
-        if (prevSampler) prevSampler->Release();
-
-        if (numViewports > 0) {
-            context->RSSetViewports(numViewports, &prevViewport);
-        } else {
-            context->RSSetViewports(0, nullptr);
+            logger::warn("[Thumbnail] Staging texture map failed (0x{:08X})", static_cast<uint32_t>(mapHr));
         }
 
         return readSuccess;

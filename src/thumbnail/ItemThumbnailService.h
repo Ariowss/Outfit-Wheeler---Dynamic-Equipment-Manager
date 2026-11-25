@@ -57,10 +57,16 @@ namespace OutfitWheeler::Thumbnail
         std::deque<RE::TESBoundObject*> m_normalPriorityQueue;
         std::unordered_set<RE::FormID> m_highPriorityFormIDs;
         std::unordered_set<RE::FormID> m_queuedFormIDs;
+        std::unordered_set<RE::FormID> m_inFlightFormIDs;
         std::unordered_set<RE::FormID> m_failedFormIDs;
         std::mutex m_queueMutex;
         std::atomic<bool> m_processingScheduled{ false };
-        std::chrono::steady_clock::time_point m_lastRenderTime{};
+
+        std::mutex m_scheduleMutex;
+        std::condition_variable m_scheduleCv;
+        std::thread m_scheduleWorkerThread;
+        bool m_scheduleRequested{ false };
+        std::chrono::steady_clock::time_point m_nextRenderTime{};
 
         std::queue<PendingSaveTask> m_saveQueue;
         std::mutex m_saveMutex;
@@ -69,6 +75,7 @@ namespace OutfitWheeler::Thumbnail
         std::atomic<bool> m_stopWorker{ false };
 
         void ScheduleProcessing();
+        void SchedulerLoop();
         void WorkerLoop();
         void EnqueueSaveTask(const std::string& modName, uint32_t localFormID, uint32_t formID, std::vector<uint8_t> pixels, uint32_t w, uint32_t h);
     };

@@ -21,6 +21,7 @@ namespace OutfitWheeler::Thumbnail
     ItemThumbnailService::ItemThumbnailService()
     {
         m_saveWorkerThread = std::thread(&ItemThumbnailService::WorkerLoop, this);
+        m_scheduleWorkerThread = std::thread(&ItemThumbnailService::SchedulerLoop, this);
     }
 
     ItemThumbnailService::~ItemThumbnailService()
@@ -32,8 +33,12 @@ namespace OutfitWheeler::Thumbnail
     {
         if (m_stopWorker.exchange(true)) return;
         m_saveCv.notify_all();
+        m_scheduleCv.notify_all();
         if (m_saveWorkerThread.joinable()) {
             m_saveWorkerThread.join();
+        }
+        if (m_scheduleWorkerThread.joinable()) {
+            m_scheduleWorkerThread.join();
         }
     }
 
@@ -83,7 +88,17 @@ namespace OutfitWheeler::Thumbnail
             if (!task.pixels.empty() && task.width > 0 && task.height > 0) {
                 auto& cache = ThumbnailDiskCache::GetSingleton();
                 auto destPath = cache.GetThumbnailPath(task.modName, task.localFormID);
-                if (cache.SaveRgbaToPng(destPath, task.pixels.data(), task.width, task.height)) {
+                const bool saved = cache.SaveRgbaToPng(destPath, task.pixels.data(), task.width, task.height);
+                {
+                    std::lock_guard<std::mutex> queueLock(m_queueMutex);
+                    m_inFlightFormIDs.erase(task.formID);
+                    if (saved) {
+                        m_failedFormIDs.erase(task.formID);
+                    } else {
+                        m_failedFormIDs.insert(task.formID);
+                    }
+                }
+                if (saved) {
                     logger::info("[Thumbnail] Saved thumbnail PNG -> {}", destPath.string());
                     std::string relPath = cache.GetRelativePath(task.modName, task.localFormID);
                     if (task.formID != 0) {
@@ -93,6 +108,11 @@ namespace OutfitWheeler::Thumbnail
                                 NotifyThumbnailReady(fID, rPath);
                             });
                         }
+                    }
+                } else if (task.formID != 0) {
+                    auto* taskInterface = SKSE::GetTaskInterface();
+                    if (taskInterface) {
+                        taskInterface->AddTask([fID = task.formID]() { NotifyThumbnailFailed(fID); });
                     }
                 }
             }
@@ -106,6 +126,16 @@ namespace OutfitWheeler::Thumbnail
             m_saveQueue.push(PendingSaveTask{ modName, localFormID, formID, std::move(pixels), w, h });
         }
         m_saveCv.notify_one();
+    }
+
+    static int SafeRenderItemSEH(RE::TESBoundObject* a_item, std::vector<uint8_t>& a_pixels, uint32_t& a_w, uint32_t& a_h)
+    {
+        __try {
+            return ItemPreviewRenderer::GetSingleton().RenderItemToBuffer(a_item, a_pixels, a_w, a_h) ? 1 : 0;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
+            return -1;
+        }
     }
 
     std::string ItemThumbnailService::GetOrGenerateThumbnail(RE::TESBoundObject* a_item)
@@ -131,8 +161,8 @@ namespace OutfitWheeler::Thumbnail
 
         std::vector<uint8_t> pixels;
         uint32_t w = 0, h = 0;
-        bool rendered = ItemPreviewRenderer::GetSingleton().RenderItemToBuffer(a_item, pixels, w, h);
-        if (!rendered || pixels.empty()) {
+        int res = SafeRenderItemSEH(a_item, pixels, w, h);
+        if (res != 1 || pixels.empty()) {
             return "";
         }
 
@@ -155,15 +185,6 @@ namespace OutfitWheeler::Thumbnail
         return !m_highPriorityQueue.empty() || !m_normalPriorityQueue.empty();
     }
 
-    static int SafeRenderItemSEH(RE::TESBoundObject* a_item, std::vector<uint8_t>& a_pixels, uint32_t& a_w, uint32_t& a_h)
-    {
-        __try {
-            return ItemPreviewRenderer::GetSingleton().RenderItemToBuffer(a_item, a_pixels, a_w, a_h) ? 1 : 0;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return -1;
-        }
-    }
-
     void ItemThumbnailService::QueueItem(RE::TESBoundObject* a_item, bool a_highPriority)
     {
         if (!g_showItemPreviews.load(std::memory_order_acquire) || !a_item) return;
@@ -182,24 +203,25 @@ namespace OutfitWheeler::Thumbnail
             std::lock_guard<std::mutex> lock(m_queueMutex);
             if (a_highPriority) {
                 m_failedFormIDs.erase(formID);
-                if (m_highPriorityFormIDs.contains(formID)) {
+                if (m_highPriorityFormIDs.contains(formID) || m_inFlightFormIDs.contains(formID)) {
                     return;
                 }
+                for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
+                    if (*it && (*it)->GetFormID() == formID) {
+                        it = m_normalPriorityQueue.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+                m_queuedFormIDs.erase(formID);
                 m_highPriorityFormIDs.insert(formID);
                 m_highPriorityQueue.push_back(a_item);
             } else {
                 if (m_failedFormIDs.contains(formID)) {
                     return;
                 }
-                if (m_queuedFormIDs.contains(formID) || m_highPriorityFormIDs.contains(formID)) {
+                if (m_queuedFormIDs.contains(formID) || m_highPriorityFormIDs.contains(formID) || m_inFlightFormIDs.contains(formID)) {
                     return;
-                }
-                if (m_normalPriorityQueue.size() >= 6) {
-                    auto* oldItem = m_normalPriorityQueue.front();
-                    m_normalPriorityQueue.pop_front();
-                    if (oldItem) {
-                        m_queuedFormIDs.erase(oldItem->GetFormID());
-                    }
                 }
                 m_queuedFormIDs.insert(formID);
                 m_normalPriorityQueue.push_back(a_item);
@@ -217,41 +239,59 @@ namespace OutfitWheeler::Thumbnail
             std::lock_guard<std::mutex> lock(m_queueMutex);
             auto& cache = ThumbnailDiskCache::GetSingleton();
 
-            if (!a_highPriority) {
-                m_normalPriorityQueue.clear();
-                m_queuedFormIDs.clear();
-            }
+            if (a_highPriority) {
+                for (auto* item : a_items) {
+                    if (!item) continue;
+                    auto* file = item->GetFile(0);
+                    std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
+                    uint32_t localFormID = item->GetLocalFormID();
+                    if (cache.HasThumbnail(modName, localFormID)) {
+                        readyItems.push_back({ item->GetFormID(), cache.GetRelativePath(modName, localFormID) });
+                        continue;
+                    }
 
-            for (auto* item : a_items) {
-                if (!item) continue;
-                auto* file = item->GetFile(0);
-                std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-                uint32_t localFormID = item->GetLocalFormID();
-                if (cache.HasThumbnail(modName, localFormID)) {
-                    readyItems.push_back({ item->GetFormID(), cache.GetRelativePath(modName, localFormID) });
-                    continue;
-                }
-
-                auto formID = item->GetFormID();
-                if (a_highPriority) {
+                    auto formID = item->GetFormID();
                     m_failedFormIDs.erase(formID);
-                    if (!m_highPriorityFormIDs.contains(formID)) {
+                    if (!m_highPriorityFormIDs.contains(formID) && !m_inFlightFormIDs.contains(formID)) {
+                        for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
+                            if (*it && (*it)->GetFormID() == formID) {
+                                it = m_normalPriorityQueue.erase(it);
+                            } else {
+                                ++it;
+                            }
+                        }
+                        m_queuedFormIDs.erase(formID);
                         m_highPriorityFormIDs.insert(formID);
                         m_highPriorityQueue.push_back(item);
                     }
-                } else {
+                }
+            } else {
+                for (auto rit = a_items.rbegin(); rit != a_items.rend(); ++rit) {
+                    auto* item = *rit;
+                    if (!item) continue;
+                    auto* file = item->GetFile(0);
+                    std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
+                    uint32_t localFormID = item->GetLocalFormID();
+                    if (cache.HasThumbnail(modName, localFormID)) {
+                        readyItems.push_back({ item->GetFormID(), cache.GetRelativePath(modName, localFormID) });
+                        continue;
+                    }
+
+                    auto formID = item->GetFormID();
                     if (m_failedFormIDs.contains(formID)) continue;
-                    if (!m_queuedFormIDs.contains(formID) && !m_highPriorityFormIDs.contains(formID)) {
-                        if (m_normalPriorityQueue.size() >= 6) {
-                            auto* oldItem = m_normalPriorityQueue.front();
-                            m_normalPriorityQueue.pop_front();
-                            if (oldItem) {
-                                m_queuedFormIDs.erase(oldItem->GetFormID());
+                    if (m_highPriorityFormIDs.contains(formID) || m_inFlightFormIDs.contains(formID)) continue;
+                    if (m_queuedFormIDs.contains(formID)) {
+                        for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
+                            if (*it && (*it)->GetFormID() == formID) {
+                                it = m_normalPriorityQueue.erase(it);
+                            } else {
+                                ++it;
                             }
                         }
+                    } else {
                         m_queuedFormIDs.insert(formID);
-                        m_normalPriorityQueue.push_back(item);
                     }
+                    m_normalPriorityQueue.push_front(item);
                 }
             }
         }
@@ -266,20 +306,53 @@ namespace OutfitWheeler::Thumbnail
     void ItemThumbnailService::ScheduleProcessing()
     {
         if (!g_showItemPreviews.load(std::memory_order_acquire) || !g_gameFullyLoaded.load(std::memory_order_acquire)) return;
-        if (m_processingScheduled.exchange(true)) return;
 
-        auto* taskInterface = SKSE::GetTaskInterface();
-        if (!taskInterface) {
-            m_processingScheduled.store(false);
-            return;
+        {
+            std::lock_guard<std::mutex> lock(m_scheduleMutex);
+            m_scheduleRequested = true;
         }
+        m_scheduleCv.notify_one();
+    }
 
-        taskInterface->AddTask([this]() {
-            m_processingScheduled.store(false);
-            if (!g_showItemPreviews.load(std::memory_order_acquire) || !g_gameFullyLoaded.load(std::memory_order_acquire)) return;
+    void ItemThumbnailService::SchedulerLoop()
+    {
+        while (!m_stopWorker.load(std::memory_order_acquire)) {
+            {
+                std::unique_lock<std::mutex> lock(m_scheduleMutex);
+                m_scheduleCv.wait(lock, [this]() {
+                    return m_stopWorker.load(std::memory_order_acquire) || m_scheduleRequested;
+                });
+                if (m_stopWorker.load(std::memory_order_acquire)) break;
+
+                m_scheduleRequested = false;
+                const auto now = std::chrono::steady_clock::now();
+                if (m_nextRenderTime > now) {
+                    m_scheduleCv.wait_until(lock, m_nextRenderTime, [this]() {
+                        return m_stopWorker.load(std::memory_order_acquire);
+                    });
+                    if (m_stopWorker.load(std::memory_order_acquire)) break;
+                }
+                m_nextRenderTime = std::chrono::steady_clock::now() + std::chrono::milliseconds(16);
+            }
+
+            if (m_processingScheduled.exchange(true)) continue;
+
+            auto* taskInterface = SKSE::GetTaskInterface();
+            if (!taskInterface) {
+                m_processingScheduled.store(false);
+                continue;
+            }
+
+            taskInterface->AddTask([this]() {
+            if (!g_showItemPreviews.load(std::memory_order_acquire) || !g_gameFullyLoaded.load(std::memory_order_acquire)) {
+                m_processingScheduled.store(false);
+                return;
+            }
 
             auto* ui = RE::UI::GetSingleton();
             if (ui && (ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::FaderMenu::MENU_NAME))) {
+                m_processingScheduled.store(false);
+                ScheduleProcessing();
                 return;
             }
 
@@ -290,20 +363,15 @@ namespace OutfitWheeler::Thumbnail
                 if (m_highPriorityQueue.empty()) {
                     if (!menuVisible) {
                         shouldProcess = false;
-                    } else {
-                        auto now = std::chrono::steady_clock::now();
-                        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastRenderTime).count() < 120) {
-                            shouldProcess = false;
-                        }
                     }
                 }
             }
             if (shouldProcess) {
-                m_lastRenderTime = std::chrono::steady_clock::now();
                 try {
                     ProcessQueue(1);
                 } catch (...) {}
             }
+            m_processingScheduled.store(false);
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
                 bool hasMore = !m_highPriorityQueue.empty() || (!m_normalPriorityQueue.empty() && menuVisible);
@@ -311,7 +379,8 @@ namespace OutfitWheeler::Thumbnail
                     ScheduleProcessing();
                 }
             }
-        });
+            });
+        }
     }
 
     void ItemThumbnailService::ProcessQueue(uint32_t maxItemsPerFrame)
@@ -322,6 +391,7 @@ namespace OutfitWheeler::Thumbnail
             m_normalPriorityQueue.clear();
             m_highPriorityFormIDs.clear();
             m_queuedFormIDs.clear();
+            m_inFlightFormIDs.clear();
             return;
         }
 
@@ -341,12 +411,14 @@ namespace OutfitWheeler::Thumbnail
                     if (item) {
                         m_highPriorityFormIDs.erase(item->GetFormID());
                         m_queuedFormIDs.erase(item->GetFormID());
+                        m_inFlightFormIDs.insert(item->GetFormID());
                     }
                 } else if (!m_normalPriorityQueue.empty()) {
                     item = m_normalPriorityQueue.front();
                     m_normalPriorityQueue.pop_front();
                     if (item) {
                         m_queuedFormIDs.erase(item->GetFormID());
+                        m_inFlightFormIDs.insert(item->GetFormID());
                     }
                 } else {
                     break;
@@ -370,27 +442,52 @@ namespace OutfitWheeler::Thumbnail
                             if (res == 1 && !pixels.empty()) {
                                 EnqueueSaveTask(modName, localFormID, item->GetFormID(), std::move(pixels), w, h);
                                 logger::info("[Thumbnail] Rendered 3D thumbnail for [{}] 0x{:08X}", modName, localFormID);
-                            } else if (res == -1) {
-                                std::lock_guard<std::mutex> lock(m_queueMutex);
-                                m_failedFormIDs.insert(item->GetFormID());
-                                logger::warn("[Thumbnail] Hardware fault rendering [{}] 0x{:08X}", modName, localFormID);
                             } else {
-                                std::lock_guard<std::mutex> lock(m_queueMutex);
-                                m_failedFormIDs.insert(item->GetFormID());
-                                logger::warn("[Thumbnail] Failed to render thumbnail for [{}] 0x{:08X}", modName, localFormID);
+                                {
+                                    std::lock_guard<std::mutex> lock(m_queueMutex);
+                                    m_inFlightFormIDs.erase(item->GetFormID());
+                                    m_failedFormIDs.insert(item->GetFormID());
+                                }
+                                if (res == -1) {
+                                    logger::warn("[Thumbnail] Hardware fault rendering [{}] 0x{:08X}", modName, localFormID);
+                                } else {
+                                    logger::warn("[Thumbnail] Failed to render thumbnail for [{}] 0x{:08X}", modName, localFormID);
+                                }
+                                NotifyThumbnailFailed(item->GetFormID());
                             }
                         } catch (const std::exception& e) {
-                            std::lock_guard<std::mutex> lock(m_queueMutex);
-                            m_failedFormIDs.insert(item->GetFormID());
+                            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
+                            {
+                                std::lock_guard<std::mutex> lock(m_queueMutex);
+                                m_inFlightFormIDs.erase(item->GetFormID());
+                                m_failedFormIDs.insert(item->GetFormID());
+                            }
                             logger::warn("[Thumbnail] Exception rendering [{}] 0x{:08X}: {}", modName, localFormID, e.what());
+                            NotifyThumbnailFailed(item->GetFormID());
                         } catch (...) {
-                            std::lock_guard<std::mutex> lock(m_queueMutex);
-                            m_failedFormIDs.insert(item->GetFormID());
+                            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
+                            {
+                                std::lock_guard<std::mutex> lock(m_queueMutex);
+                                m_inFlightFormIDs.erase(item->GetFormID());
+                                m_failedFormIDs.insert(item->GetFormID());
+                            }
                             logger::warn("[Thumbnail] Unknown exception rendering [{}] 0x{:08X}", modName, localFormID);
+                            NotifyThumbnailFailed(item->GetFormID());
                         }
+                    } else {
+                        {
+                            std::lock_guard<std::mutex> lock(m_queueMutex);
+                            m_inFlightFormIDs.erase(item->GetFormID());
+                            m_failedFormIDs.insert(item->GetFormID());
+                        }
+                        NotifyThumbnailFailed(item->GetFormID());
                     }
                     processed++;
                 } else {
+                    {
+                        std::lock_guard<std::mutex> lock(m_queueMutex);
+                        m_inFlightFormIDs.erase(item->GetFormID());
+                    }
                     if (isHighPriority) {
                         std::string relPath = ThumbnailDiskCache::GetSingleton().GetRelativePath(modName, localFormID);
                         NotifyThumbnailReady(item->GetFormID(), relPath);

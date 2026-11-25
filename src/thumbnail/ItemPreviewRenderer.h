@@ -23,9 +23,38 @@ namespace OutfitWheeler::Thumbnail
                                 uint32_t& outWidth,
                                 uint32_t& outHeight);
 
+        void EmergencyRestorePipeline();
+        void RestoreState(ID3D11DeviceContext* a_context);
+
         ID3D11ShaderResourceView* GetOrCreateTexture(const std::string& a_texturePath);
 
     private:
+        struct SavedPipelineState
+        {
+            ID3D11RenderTargetView* prevRTV{ nullptr };
+            ID3D11DepthStencilView* prevDSV{ nullptr };
+            ID3D11BlendState* prevBlendState{ nullptr };
+            float prevBlendFactor[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
+            UINT prevSampleMask{ 0xFFFFFFFF };
+            ID3D11DepthStencilState* prevDSS{ nullptr };
+            UINT prevStencilRef{ 0 };
+            ID3D11RasterizerState* prevRS{ nullptr };
+            ID3D11VertexShader* prevVS{ nullptr };
+            ID3D11PixelShader* prevPS{ nullptr };
+            ID3D11InputLayout* prevLayout{ nullptr };
+            D3D11_PRIMITIVE_TOPOLOGY prevTopology{ D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED };
+            ID3D11Buffer* prevVSCB{ nullptr };
+            ID3D11Buffer* prevPSCB{ nullptr };
+            ID3D11SamplerState* prevSampler{ nullptr };
+            ID3D11ShaderResourceView* prevPSResource{ nullptr };
+            D3D11_VIEWPORT prevViewport{};
+            UINT numViewports{ 1 };
+            bool active{ false };
+
+            void Capture(ID3D11DeviceContext* a_ctx);
+            void Restore(ID3D11DeviceContext* a_ctx);
+        };
+
         ItemPreviewRenderer() = default;
         ~ItemPreviewRenderer() = default;
 
@@ -33,10 +62,14 @@ namespace OutfitWheeler::Thumbnail
         ItemPreviewRenderer& operator=(const ItemPreviewRenderer&) = delete;
 
         bool m_initialized{ false };
+        bool m_ownsDevice{ false };
         uint32_t m_width{ 512 };
         uint32_t m_height{ 512 };
 
+        SavedPipelineState m_savedState;
+
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_renderTargetTexture;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargetView;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_depthStencilTexture;
