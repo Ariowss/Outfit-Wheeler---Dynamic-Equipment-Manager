@@ -993,6 +993,7 @@ html, body {
 
 .mod-group-section {
     margin-bottom: 4px;
+    contain: layout style;
 }
 
 .mod-header-banner {
@@ -3473,6 +3474,13 @@ button, input[type="button"], input[type="submit"], input[type="reset"] {
     flex-direction: column !important;
     gap: 4px !important;
     width: 100% !important;
+}
+
+/* The classic-mode !important display rule must never resurrect collapsed
+   section contents. Keeping them out of layout also bounds the DOM work. */
+.v3-classic-mode .mod-group-section.collapsed .mod-items-grid,
+.panel-inventory.v3-classic-mode .mod-group-section.collapsed .mod-items-grid {
+    display: none !important;
 }
 
 .v3-classic-mode .item-row-card,

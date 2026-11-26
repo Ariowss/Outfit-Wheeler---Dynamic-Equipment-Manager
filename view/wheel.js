@@ -8,7 +8,8 @@ function resolvePngIcon(slot) {
         if (!ic.endsWith('.png')) {
             ic += '.png';
         }
-        return ic;
+        // Icons are local assets, not arbitrary file paths.
+        if (/^[a-zA-Z0-9 _-]+\.png$/.test(ic)) return ic;
     }
 
     const tag = (slot.contextTag || '').toLowerCase().trim();
@@ -373,6 +374,7 @@ function updateWheelUI() {
         };
 
         pathEl.onclick = (e) => {
+            if (e) e.stopPropagation();
             if (e && e.button === 0) {
                 if (isEditModeActive()) {
                     if (typeof isClassicEditMode === 'function' && isClassicEditMode()) {
@@ -476,7 +478,8 @@ function updateWheelUI() {
         };
 
         if (hasOutfit) {
-            const iconName = resolvePngIcon(slot);
+            const escapeValue = (typeof window.escapeHtml === 'function') ? window.escapeHtml : (v => String(v == null ? '' : v));
+            const iconName = escapeValue(resolvePngIcon(slot));
             const previewsEnabled = (typeof isItemPreviewsEnabled === 'function') ? isItemPreviewsEnabled() : true;
             const torsoItem = previewsEnabled ? resolveSlotTorsoItem(slot) : null;
 
@@ -488,7 +491,7 @@ function updateWheelUI() {
                 const hasThumb = (torsoItem.thumbnail && torsoItem.thumbnail.length > 0);
                 if (hasThumb) {
                     iconHtml = '<div class="slot-icon">' +
-                        '<img class="slot-icon-img wheel-slot-thumb-img" data-raw-id="' + torsoItem.rawID + '" src="' + torsoItem.thumbnail + '" alt="" onerror="this.style.display=\'none\'; if(this.nextElementSibling) this.nextElementSibling.style.display=\'block\';">' +
+                        '<img class="slot-icon-img wheel-slot-thumb-img" data-raw-id="' + Number(torsoItem.rawID) + '" src="' + escapeValue(torsoItem.thumbnail) + '" alt="" onerror="this.style.display=\'none\'; if(this.nextElementSibling) this.nextElementSibling.style.display=\'block\';">' +
                         '<img class="slot-icon-img fallback-icon" src="icons/' + iconName + '" alt="" style="display:none;">' +
                         '</div>';
                 } else {
@@ -501,9 +504,10 @@ function updateWheelUI() {
                 iconHtml = '<div class="slot-icon"><img class="slot-icon-img" src="icons/' + iconName + '" alt=""></div>';
             }
 
-            const displayName = slot.name || ('Slot ' + (realSlotIndex + 1));
+            const displayName = escapeValue(slot.name || ('Slot ' + (realSlotIndex + 1)));
             const itemCount = (slot.items && slot.items.length > 0) ? slot.items.length : (slot.count !== undefined ? slot.count : 0);
-            const colorDot = slotCustomColor ? `<span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:${slotCustomColor}; margin-right:4px; box-shadow:0 0 6px ${slotCustomColor}; vertical-align:middle;"></span>` : '';
+            const safeSlotColor = /^#[0-9a-fA-F]{6}$/.test(slotCustomColor || '') ? slotCustomColor : '';
+            const colorDot = safeSlotColor ? `<span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:${safeSlotColor}; margin-right:4px; box-shadow:0 0 6px ${safeSlotColor}; vertical-align:middle;"></span>` : '';
 
             labelEl.innerHTML = iconHtml +
                 '<div class="slot-title">' + colorDot + displayName + '</div>' +

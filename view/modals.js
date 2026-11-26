@@ -1690,22 +1690,31 @@ function onBackupsListReceived(data) {
             listEl.innerHTML = '<div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 12px;">No backups found in Data/SKSE/Plugins/backups/</div>';
             return;
         }
-        let html = '';
+        listEl.innerHTML = '';
         list.forEach(b => {
             const sizeKb = b.size ? (b.size / 1024).toFixed(1) + ' KB' : '';
-            const safePath = (b.path || '').replace(/\\/g, '/').replace(/'/g, "\\'");
-            html += `
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; margin-bottom: 8px;">
-                <div style="display: flex; flex-direction: column; gap: 2px; overflow: hidden; margin-right: 12px;">
-                    <span style="font-weight: 600; font-size: 12px; color: #f1f5f9; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;">${b.filename}</span>
-                    <span style="font-size: 10px; color: #94a3b8;">${sizeKb}</span>
-                </div>
-                <button type="button" class="btn-primary" onclick="restoreSpecificBackup('${safePath}')" style="padding: 4px 12px; font-size: 11px; white-space: nowrap;">
-                    Restore
-                </button>
-            </div>`;
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:6px;margin-bottom:8px;';
+            const details = document.createElement('div');
+            details.style.cssText = 'display:flex;flex-direction:column;gap:2px;overflow:hidden;margin-right:12px;';
+            const name = document.createElement('span');
+            name.style.cssText = 'font-weight:600;font-size:12px;color:#f1f5f9;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;';
+            name.textContent = String(b.filename || 'Backup');
+            const size = document.createElement('span');
+            size.style.cssText = 'font-size:10px;color:#94a3b8;';
+            size.textContent = sizeKb;
+            const restore = document.createElement('button');
+            restore.type = 'button';
+            restore.className = 'btn-primary';
+            restore.style.cssText = 'padding:4px 12px;font-size:11px;white-space:nowrap;';
+            restore.textContent = 'Restore';
+            restore.onclick = () => restoreSpecificBackup(String(b.path || ''));
+            details.appendChild(name);
+            details.appendChild(size);
+            row.appendChild(details);
+            row.appendChild(restore);
+            listEl.appendChild(row);
         });
-        listEl.innerHTML = html;
     } catch (err) {
         console.error('Error rendering backups list:', err);
     }

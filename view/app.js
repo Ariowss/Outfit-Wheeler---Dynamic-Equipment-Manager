@@ -78,6 +78,16 @@ function safeRemoveStorage(key) {
     } catch (err) {}
 }
 
+function escapeHtml(value) {
+    return String(value == null ? '' : value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+window.escapeHtml = escapeHtml;
+
 window.safeClosest = safeClosest;
 window.safeGetStorage = safeGetStorage;
 window.safeSetStorage = safeSetStorage;
@@ -533,7 +543,7 @@ function positionContextMenu(menu, x, y) {
 window.positionContextMenu = positionContextMenu;
 
 function isAnyModalOpen() {
-    const modalIds = ['rename-modal', 'context-modal'];
+    const modalIds = ['rename-modal', 'context-modal', 'color-picker-modal', 'backups-modal'];
     for (let id of modalIds) {
         const el = document.getElementById(id);
         if (el && el.style.display === 'flex') return true;
@@ -1060,6 +1070,18 @@ function handleEscClose(e) {
             return true;
         }
 
+        const colorModal = document.getElementById('color-picker-modal');
+        if (colorModal && colorModal.style.display === 'flex') {
+            hideColorPickerModal();
+            return true;
+        }
+
+        const backupsModal = document.getElementById('backups-modal');
+        if (backupsModal && backupsModal.style.display === 'flex') {
+            hideBackupsModal();
+            return true;
+        }
+
         const panelSettings = document.getElementById('panel-settings');
         if (panelSettings && panelSettings.style.display !== 'none') {
             hideSettingsModal();
@@ -1460,7 +1482,6 @@ function initSortDropdown() {
             selectSortOption(sortKey, this, e);
         };
         item.onclick = handler;
-        item.onmousedown = handler;
     });
 }
 
@@ -2177,7 +2198,6 @@ function populatePosePacks(packs) {
         defItem.className = 'pose-menu-item' + (activeStudioPose === 'IdleForceDefaultState' ? ' active' : '');
         defItem.setAttribute('data-pose', 'IdleForceDefaultState');
         defItem.setAttribute('data-name', 'Default Stand');
-        defItem.onmousedown = (e) => selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', e);
         defItem.onclick = (e) => selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', e);
         defItem.innerHTML = '<span>Default Stand</span><span class="pose-check" style="' + (activeStudioPose === 'IdleForceDefaultState' ? 'display:inline-block;' : 'display:none;') + '">&#x2713;</span>';
         dropdownMenu.appendChild(defItem);
@@ -2198,7 +2218,6 @@ function populatePosePacks(packs) {
                 item.className = 'pose-menu-item' + (isMatch ? ' active' : '');
                 item.setAttribute('data-pose', pId);
                 item.setAttribute('data-name', pName);
-                item.onmousedown = (e) => selectStudioPoseOption(pId, pName, e);
                 item.onclick = (e) => selectStudioPoseOption(pId, pName, e);
 
                 const nameSpan = document.createElement('span');
@@ -2618,7 +2637,7 @@ function initCustomItemDragDrop() {
                     dragGhostElement.style.position = 'fixed';
                     dragGhostElement.style.pointerEvents = 'none';
                     dragGhostElement.style.zIndex = '999999';
-                    dragGhostElement.innerHTML = '<span class="ghost-type-badge">' + (activeDraggedItem.type || 'Armor') + '</span><span>' + activeDraggedItem.name + '</span>';
+                    dragGhostElement.innerHTML = '<span class="ghost-type-badge">' + escapeHtml(activeDraggedItem.type || 'Armor') + '</span><span>' + escapeHtml(activeDraggedItem.name) + '</span>';
                     document.body.appendChild(dragGhostElement);
                 }
             }
@@ -2684,7 +2703,7 @@ function initCustomItemDragDrop() {
                     slotDragGhostElement.style.zIndex = '999999';
                     const slotObj = (currentWheelData.slots || [])[activeDraggedSlotIndex];
                     const slotName = slotObj && slotObj.name ? slotObj.name : ('Slot ' + (activeDraggedSlotIndex + 1));
-                    slotDragGhostElement.innerHTML = '<span class="ghost-slot-badge">SLOT ' + (activeDraggedSlotIndex + 1) + '</span><span>' + slotName + '</span>';
+                    slotDragGhostElement.innerHTML = '<span class="ghost-slot-badge">SLOT ' + (activeDraggedSlotIndex + 1) + '</span><span>' + escapeHtml(slotName) + '</span>';
                     document.body.appendChild(slotDragGhostElement);
                 }
             }
@@ -3002,7 +3021,7 @@ function renderFollowersStrip() {
         const item = document.createElement('div');
         item.className = 'follower-tab-item ' + (isActive ? 'active' : '');
         item.setAttribute('data-actor-id', f.id);
-        item.innerHTML = '<span class="follower-name">' + f.name + '</span>';
+        item.innerHTML = '<span class="follower-name">' + escapeHtml(f.name) + '</span>';
         item.onclick = (e) => {
             e.stopPropagation();
             selectFollower(f.id);
@@ -3102,6 +3121,7 @@ window.onModCatalogItemsReady = function(argument) {
             }
         }
         if (sec) {
+            if (typeof sec.setAttribute === 'function') sec.setAttribute('data-item-count', String(data.items.length));
             let gridContainer = null;
             if (sec.children) {
                 for (let j = 0; j < sec.children.length; ++j) {
@@ -3115,21 +3135,23 @@ window.onModCatalogItemsReady = function(argument) {
             if (!gridContainer && typeof sec.querySelector === 'function') {
                 gridContainer = sec.querySelector('.mod-items-grid');
             }
-            if (gridContainer) {
+            if (gridContainer && !sec.classList.contains('collapsed') && isSectionNearInventoryViewport(sec, 240)) {
                 const sortedGroupItems = sortInventoryItems(getFilteredModCatalogItems(data.modName));
                 renderModItemsIntoGrid(gridContainer, sortedGroupItems, 'MODEX');
                 if (thumbnailBatchTimeout) clearTimeout(thumbnailBatchTimeout);
                 thumbnailBatchTimeout = setTimeout(() => {
                     updateVisibleThumbnailsPriority();
-                }, 150);
+                }, 100);
                 if (typeof populateVisibleUncollapsedSections === 'function') {
                     populateVisibleUncollapsedSections();
                 }
                 return;
+            } else if (gridContainer) {
+                reserveModGridSpace(sec, gridContainer, data.items.length);
             }
         }
     }
-    if (typeof populateVisibleUncollapsedSections === 'function') {
+    if (!isInventoryScrolling && !isMouseLeftDown && typeof populateVisibleUncollapsedSections === 'function') {
         populateVisibleUncollapsedSections();
     }
 };
@@ -3204,7 +3226,7 @@ function renderInventorySourceStrip() {
         const btn = document.createElement('button');
         const isActive = (s.id.toUpperCase() === activeInventorySource.toUpperCase());
         btn.className = 'inv-source-chip ' + (isActive ? 'active' : '');
-        btn.innerHTML = '<span>' + s.name + '</span>';
+        btn.innerHTML = '<span>' + escapeHtml(s.name) + '</span>';
         btn.onclick = (e) => {
             e.stopPropagation();
             setInventorySource(s.id);
@@ -3301,6 +3323,89 @@ var inventoryViewMode = 'grid';
 var inventoryGroupByMod = true;
 var collapsedInventoryMods = new Set();
 var expandedInventoryMods = new Set();
+var inventoryExpandGeneration = 0;
+const inventoryNearModSections = new Set();
+const populatedModSections = new Set();
+
+function getModSectionItemCount(sec) {
+    if (!sec) return 0;
+    const raw = (typeof sec.getAttribute === 'function') ? sec.getAttribute('data-item-count') : null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function estimateModGridHeight(itemCount) {
+    const total = Number(itemCount) || 1;
+    const rendered = Math.max(1, Math.min(total, 48));
+    let base = 0;
+    if (!isItemPreviewsEnabled()) base = rendered * 42;
+    else if (inventoryViewMode === 'list') base = rendered * 64;
+    else base = Math.ceil(rendered / 3) * 112;
+    if (total > 48) base += 36;
+    return base;
+}
+
+function reserveModGridSpace(sec, gridContainer, itemCount) {
+    if (!sec || !gridContainer || sec.classList.contains('collapsed')) return;
+    const count = itemCount || getModSectionItemCount(sec);
+    const reserved = gridContainer._lastRealHeight || gridContainer._virtualHeight || estimateModGridHeight(count);
+    gridContainer._virtualHeight = reserved;
+    gridContainer.style.height = Math.max(44, reserved) + 'px';
+    gridContainer.style.minHeight = Math.max(44, reserved) + 'px';
+}
+
+function isSectionNearInventoryViewport(sec, marginPx = 180) {
+    const scrollable = document.getElementById('inventory-body-scrollable') || (typeof document.querySelector === 'function' ? document.querySelector('#panel-inventory .panel-body-scrollable') : null);
+    if (!scrollable || !sec || typeof sec.getBoundingClientRect !== 'function' || typeof scrollable.getBoundingClientRect !== 'function') return true;
+    const rootRect = scrollable.getBoundingClientRect();
+    const rect = sec.getBoundingClientRect();
+    if (!rootRect || rootRect.height === 0) return true;
+    return rect.bottom >= rootRect.top - marginPx && rect.top <= rootRect.bottom + marginPx;
+}
+
+let forceVirtualizeDuringScroll = false;
+
+function virtualizeFarModSections() {
+    if ((!forceVirtualizeDuringScroll && isInventoryScrolling) || isMouseLeftDown || !inventoryGroupByMod) return;
+    const scrollable = document.getElementById('inventory-body-scrollable') || (typeof document.querySelector === 'function' ? document.querySelector('#panel-inventory .panel-body-scrollable') : null);
+    if (!scrollable || typeof scrollable.getBoundingClientRect !== 'function') return;
+    const rootRect = scrollable.getBoundingClientRect();
+    if (!rootRect || rootRect.height === 0) return;
+
+    const farMargin = Math.max(6000, rootRect.height * 10.0);
+    const evictions = [];
+
+    Array.from(populatedModSections).forEach(sec => {
+        if (!sec || !sec.isConnected || sec.classList.contains('collapsed')) {
+            populatedModSections.delete(sec);
+            inventoryNearModSections.delete(sec);
+            return;
+        }
+        if (typeof sec.getBoundingClientRect !== 'function') return;
+        const rect = sec.getBoundingClientRect();
+        if (rect.bottom >= rootRect.top - farMargin && rect.top <= rootRect.bottom + farMargin) return;
+        const gridContainer = (typeof sec.querySelector === 'function') ? sec.querySelector('.mod-items-grid') : null;
+        if (!gridContainer || gridContainer.children.length === 0) return;
+        const height = (typeof gridContainer.getBoundingClientRect === 'function') ? gridContainer.getBoundingClientRect().height : 0;
+        evictions.push({ sec, gridContainer, height });
+    });
+
+    evictions.forEach(entry => {
+        if (thumbnailIntersectionObserver && typeof entry.gridContainer.querySelectorAll === 'function') {
+            entry.gridContainer.querySelectorAll('.item-card, .item-row-card').forEach(card => thumbnailIntersectionObserver.unobserve(card));
+        }
+        if (entry.height > 0) {
+            entry.gridContainer._lastRealHeight = entry.height;
+        }
+        const finalHeight = entry.gridContainer._lastRealHeight || entry.height || (entry.sec && entry.sec._lockedHeight) || estimateModGridHeight(getModSectionItemCount(entry.sec));
+        entry.gridContainer._virtualHeight = finalHeight;
+        entry.gridContainer.style.height = Math.max(44, finalHeight) + 'px';
+        entry.gridContainer.style.minHeight = Math.max(44, finalHeight) + 'px';
+        entry.gridContainer.style.maxHeight = Math.max(44, finalHeight) + 'px';
+        entry.gridContainer.innerHTML = '';
+        populatedModSections.delete(entry.sec);
+    });
+}
 
 function updateUiForPreviewsSetting() {
     const previews = isItemPreviewsEnabled();
@@ -3345,7 +3450,8 @@ function toggleInventoryGroupByMod(checked) {
 
 function renderModItemsIntoGrid(gridContainer, sortedGroupItems, srcUpper = 'MODEX', limit = 48) {
     if (!gridContainer) return;
-    gridContainer.style.minHeight = '';
+    const section = (typeof gridContainer.closest === 'function') ? gridContainer.closest('.mod-group-section') : null;
+    reserveModGridSpace(section, gridContainer, sortedGroupItems ? sortedGroupItems.length : 0);
     gridContainer.innerHTML = '';
     if (!sortedGroupItems || sortedGroupItems.length === 0) {
         gridContainer.innerHTML = '<div style="grid-column:1/-1; font-size:10.5px; color:#64748b; text-align:center; padding:12px;">No matching apparel found in this plugin.</div>';
@@ -3359,6 +3465,7 @@ function renderModItemsIntoGrid(gridContainer, sortedGroupItems, srcUpper = 'MOD
         frag.appendChild(createInventoryItemElement(it, srcUpper));
     });
     gridContainer.appendChild(frag);
+    if (section) populatedModSections.add(section);
 
     if (sortedGroupItems.length > currentLimit) {
         const remaining = sortedGroupItems.length - currentLimit;
@@ -3376,6 +3483,27 @@ function renderModItemsIntoGrid(gridContainer, sortedGroupItems, srcUpper = 'MOD
         gridContainer.appendChild(moreBtn);
     }
 
+    const measuredHeight = gridContainer.offsetHeight || (typeof gridContainer.getBoundingClientRect === 'function' ? gridContainer.getBoundingClientRect().height : 0);
+    if (measuredHeight > 0) {
+        gridContainer._lastRealHeight = measuredHeight;
+        gridContainer._virtualHeight = measuredHeight;
+        gridContainer.style.height = '';
+        gridContainer.style.maxHeight = '';
+        gridContainer.style.minHeight = measuredHeight + 'px';
+        if (section) section._lockedHeight = measuredHeight;
+    }
+
+    requestAnimationFrame(() => {
+        if (gridContainer && gridContainer.offsetHeight > 0) {
+            gridContainer._lastRealHeight = gridContainer.offsetHeight;
+            gridContainer._virtualHeight = gridContainer.offsetHeight;
+            gridContainer.style.height = '';
+            gridContainer.style.maxHeight = '';
+            gridContainer.style.minHeight = gridContainer.offsetHeight + 'px';
+            if (section) section._lockedHeight = gridContainer.offsetHeight;
+        }
+    });
+
     if (!inspectedItemObject && sortedGroupItems.length > 0) {
         inspectItem(sortedGroupItems[0]);
     }
@@ -3391,7 +3519,9 @@ function populateModItemsGrid(sec, gridContainer, modName) {
             const sortedGroupItems = sortInventoryItems(getFilteredModCatalogItems(modName));
             renderModItemsIntoGrid(gridContainer, sortedGroupItems, 'MODEX');
         } else {
-            gridContainer.style.minHeight = '';
+            if (!gridContainer.style.minHeight && !gridContainer._virtualHeight) {
+                reserveModGridSpace(sec, gridContainer, getModSectionItemCount(sec));
+            }
             if (gridContainer.children.length === 0) {
                 gridContainer.innerHTML = '<div class="mod-catalog-loading">Fetching mod items...</div>';
             }
@@ -3427,7 +3557,23 @@ function populateVisibleUncollapsedSections() {
     const scrollable = document.getElementById('inventory-body-scrollable') || (typeof document.querySelector === 'function' ? document.querySelector('#panel-inventory .panel-body-scrollable') : null);
     if (!scrollable) return;
     const sRect = (typeof scrollable.getBoundingClientRect === 'function') ? scrollable.getBoundingClientRect() : null;
-    const sections = (typeof document.querySelectorAll === 'function') ? document.querySelectorAll('.mod-group-section') : [];
+    const viewportSections = [];
+    if (sRect && sRect.height > 0 && typeof document.elementFromPoint === 'function') {
+        const x = sRect.left + Math.max(1, Math.min(sRect.width - 1, sRect.width * 0.5));
+        const sampleYs = [sRect.top + 8, sRect.top + (sRect.height * 0.25), sRect.top + (sRect.height * 0.5), sRect.top + (sRect.height * 0.75), sRect.bottom - 8];
+        sampleYs.forEach(y => {
+            const hit = document.elementFromPoint(x, y);
+            const sec = safeClosest(hit, '.mod-group-section');
+            if (sec && sec.isConnected && !sec.classList.contains('collapsed') && !viewportSections.includes(sec)) viewportSections.push(sec);
+        });
+    }
+    const observedNearSections = Array.from(inventoryNearModSections).filter(sec => sec && sec.isConnected && !sec.classList.contains('collapsed') && isSectionNearInventoryViewport(sec, 80));
+    observedNearSections.forEach(sec => {
+        if (!viewportSections.includes(sec)) viewportSections.push(sec);
+    });
+    const sections = viewportSections.length > 0
+        ? viewportSections
+        : ((typeof document.querySelectorAll === 'function') ? document.querySelectorAll('.mod-group-section') : []);
     if (!sections || sections.length === 0) return;
 
     if (pendingCatalogRequests.size >= 4) return;
@@ -3458,7 +3604,9 @@ function populateVisibleUncollapsedSections() {
         if (!needsPopulate) continue;
 
         let shouldPopulate = false;
-        if (!sRect || sRect.height === 0 || typeof sec.getBoundingClientRect !== 'function') {
+        if (viewportSections.length > 0) {
+            shouldPopulate = true;
+        } else if (!sRect || sRect.height === 0 || typeof sec.getBoundingClientRect !== 'function') {
             shouldPopulate = (i < 4);
         } else {
             const secRect = sec.getBoundingClientRect();
@@ -3484,10 +3632,9 @@ function populateVisibleUncollapsedSections() {
 }
 
 function expandAllInventoryMods() {
+    const generation = ++inventoryExpandGeneration;
     collapsedInventoryMods.clear();
     const srcUpper = activeInventorySource.toUpperCase();
-    const isCatalog = (srcUpper === 'MODEX' || srcUpper === 'CATALOG');
-
     const grid = document.getElementById('inventory-items-grid');
     let sections = [];
     if (grid && grid.children && grid.children.length > 0) {
@@ -3496,117 +3643,52 @@ function expandAllInventoryMods() {
     if (!sections || sections.length === 0) {
         sections = (typeof document.querySelectorAll === 'function') ? Array.from(document.querySelectorAll('.mod-group-section')) : [];
     }
-    const docSections = (typeof document.querySelectorAll === 'function') ? Array.from(document.querySelectorAll('.mod-group-section')) : [];
+    expandedInventoryMods.clear();
 
-    if (isCatalog) {
-        expandedInventoryMods.clear();
-        if (sections && sections.length > 0) {
-            for (let i = 0; i < sections.length; ++i) {
-                const sec = sections[i];
-                const modName = (typeof sec.getAttribute === 'function') ? sec.getAttribute('data-mod-name') : (sec.attributes ? sec.attributes['data-mod-name'] : null);
-                if (!modName) continue;
-
-                sec.classList.remove('collapsed');
-                expandedInventoryMods.add(modName);
-
-                let gridContainer = null;
-                if (sec.children) {
-                    for (let j = 0; j < sec.children.length; ++j) {
-                        const c = sec.children[j];
-                        if (c.classList && c.classList.contains('mod-items-grid')) {
-                            gridContainer = c;
-                            break;
-                        }
-                    }
-                }
-                if (!gridContainer && typeof sec.querySelector === 'function') {
-                    gridContainer = sec.querySelector('.mod-items-grid');
-                }
-                if (gridContainer) {
-                    const cached = getCachedModItems(modName);
-                    if (cached && Array.isArray(cached)) {
-                        if (i < 2 && (gridContainer.children.length === 0 || (typeof gridContainer.querySelector === 'function' && gridContainer.querySelector('.mod-catalog-loading')))) {
-                            populateModItemsGrid(sec, gridContainer, modName);
-                        }
-                    } else if (gridContainer.children.length === 0) {
-                        gridContainer.style.minHeight = '140px';
-                        gridContainer.innerHTML = '<div class="mod-catalog-loading">Fetching mod items...</div>';
-                    }
-                }
-                if (typeof observeModSection === 'function') {
-                    observeModSection(sec);
-                }
-            }
-
-            if (docSections.length > 0) {
-                docSections.forEach(sec => sec.classList.remove('collapsed'));
-            }
-
-            if (typeof showSaveToast === 'function') {
-                showSaveToast(`Expanded all ${sections.length} mods`);
-            }
-
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(() => {
-                    populateVisibleUncollapsedSections();
-                });
-            } else {
-                populateVisibleUncollapsedSections();
-            }
-            return;
-        } else if (modCatalogSummaries) {
-            for (let i = 0; i < modCatalogSummaries.length; ++i) {
-                if (modCatalogSummaries[i].modName) expandedInventoryMods.add(modCatalogSummaries[i].modName);
-            }
-            renderInventoryList();
-            return;
-        }
-    } else {
-        // Standard inventory (Player, Follower, Wardrobe)
-        expandedInventoryMods.clear();
-        if (sections && sections.length > 0) {
-            for (let i = 0; i < sections.length; ++i) {
-                const sec = sections[i];
-                const modName = (typeof sec.getAttribute === 'function') ? sec.getAttribute('data-mod-name') : (sec.attributes ? sec.attributes['data-mod-name'] : null);
-                if (!modName) continue;
-
-                sec.classList.remove('collapsed');
-                expandedInventoryMods.add(modName);
-
-                let gridContainer = null;
-                if (sec.children) {
-                    for (let j = 0; j < sec.children.length; ++j) {
-                        const c = sec.children[j];
-                        if (c.classList && c.classList.contains('mod-items-grid')) {
-                            gridContainer = c;
-                            break;
-                        }
-                    }
-                }
-                if (!gridContainer && typeof sec.querySelector === 'function') {
-                    gridContainer = sec.querySelector('.mod-items-grid');
-                }
-                if (gridContainer && gridContainer.children.length === 0 && i < 4) {
-                    populateModItemsGrid(sec, gridContainer, modName);
-                }
-            }
-
-            populateVisibleUncollapsedSections();
-            updateVisibleThumbnailsPriority();
-            return;
-        } else {
-            const inv = getInventoryBySourceId(activeInventorySource);
-            inv.forEach(it => {
-                const m = it.modName && it.modName.trim().length > 0 ? it.modName : 'Skyrim.esm';
-                expandedInventoryMods.add(m);
+    if (!sections || sections.length === 0) {
+        if (srcUpper === 'MODEX' || srcUpper === 'CATALOG') {
+            (modCatalogSummaries || []).forEach(summary => {
+                if (summary.modName) expandedInventoryMods.add(summary.modName);
             });
-            renderInventoryList();
-            return;
+        } else {
+            getInventoryBySourceId(activeInventorySource).forEach(it => {
+                expandedInventoryMods.add(it.modName && it.modName.trim() ? it.modName : 'Skyrim.esm');
+            });
         }
+        renderInventoryList();
+        return;
     }
+
+    // Only update expansion state here. Item DOM is created later for the
+    // viewport, so Expand All cannot allocate thousands of cards in one task.
+    sections.forEach(sec => {
+        const modName = (typeof sec.getAttribute === 'function') ? sec.getAttribute('data-mod-name') : (sec.attributes ? sec.attributes['data-mod-name'] : null);
+        if (!modName) return;
+        expandedInventoryMods.add(modName);
+        sec.classList.remove('collapsed');
+        const gridContainer = (typeof sec.querySelector === 'function') ? sec.querySelector('.mod-items-grid') : null;
+        if (gridContainer && gridContainer.children.length === 0) {
+            reserveModGridSpace(sec, gridContainer, getModSectionItemCount(sec));
+        }
+        if (typeof observeModSection === 'function') observeModSection(sec);
+    });
+
+    if (typeof showSaveToast === 'function') showSaveToast(`Expanded all ${sections.length} mods`);
+
+    const finishExpand = () => {
+        if (generation !== inventoryExpandGeneration) return;
+        virtualizeFarModSections();
+        populateVisibleUncollapsedSections();
+        updateVisibleThumbnailsPriority();
+    };
+    // Keep small inventories immediate; large lists yield a paint before any
+    // item construction, preventing a single Expand All long task.
+    if (sections.length <= 12 || typeof requestAnimationFrame !== 'function') finishExpand();
+    else requestAnimationFrame(finishExpand);
 }
 
 function collapseAllInventoryMods() {
+    ++inventoryExpandGeneration;
     expandedInventoryMods.clear();
     collapsedInventoryMods.clear();
     const sections = (typeof document.querySelectorAll === 'function')
@@ -3614,10 +3696,24 @@ function collapseAllInventoryMods() {
         : [];
 
     if (sections && sections.length > 0) {
-        sections.forEach(sec => {
+        const snapshots = sections.map(sec => {
+            const gridContainer = (typeof sec.querySelector === 'function') ? sec.querySelector('.mod-items-grid') : null;
+            const height = (gridContainer && gridContainer.children.length > 0 && typeof gridContainer.getBoundingClientRect === 'function') ? gridContainer.getBoundingClientRect().height : 0;
+            return { sec, gridContainer, height };
+        });
+        snapshots.forEach(({ sec, gridContainer, height }) => {
             sec.classList.add('collapsed');
             const modName = (typeof sec.getAttribute === 'function') ? sec.getAttribute('data-mod-name') : (sec.attributes ? sec.attributes['data-mod-name'] : null);
             if (modName) collapsedInventoryMods.add(modName);
+            if (gridContainer && gridContainer.children.length > 0) {
+                if (thumbnailIntersectionObserver && typeof gridContainer.querySelectorAll === 'function') {
+                    gridContainer.querySelectorAll('.item-card, .item-row-card').forEach(card => thumbnailIntersectionObserver.unobserve(card));
+                }
+                gridContainer._virtualHeight = Math.max(height || 0, estimateModGridHeight(getModSectionItemCount(sec)));
+                gridContainer.innerHTML = '';
+                populatedModSections.delete(sec);
+            }
+            inventoryNearModSections.delete(sec);
         });
         return;
     }
@@ -3784,19 +3880,56 @@ if (typeof window !== 'undefined') {
 const pendingThumbnailRequests = new Set();
 const requestedThumbnailRequests = new Set();
 const failedThumbnailRequests = new Set();
+const thumbnailRequestTimes = new Map();
+const thumbnailFailureCounts = new Map();
 let thumbnailBatchTimeout = null;
 let visibleThumbnailsScheduled = false;
+let thumbnailRetryTimeout = null;
+
+function scheduleVisibleThumbnailScan(delay = 180) {
+    if (visibleThumbnailsScheduled) return;
+    visibleThumbnailsScheduled = true;
+    setTimeout(() => {
+        visibleThumbnailsScheduled = false;
+        if (isInventoryScrolling || isMouseLeftDown) {
+            scheduleVisibleThumbnailScan(240);
+            return;
+        }
+        requestVisibleThumbnails();
+    }, delay);
+}
+
+function scheduleVisibleThumbnailRetry() {
+    if (thumbnailRetryTimeout) return;
+    thumbnailRetryTimeout = setTimeout(() => {
+        thumbnailRetryTimeout = null;
+        if (isInventoryScrolling || isMouseLeftDown) {
+            scheduleVisibleThumbnailRetry();
+            return;
+        }
+        requestVisibleThumbnails();
+    }, 8200);
+}
 
 function queueThumbnailRequest(rawID, highPriority = false) {
     if (!isItemPreviewsEnabled()) return;
     if (!rawID || typeof window.RequestThumbnail !== 'function') return;
     const idNum = Number(rawID);
-    if (!idNum || idNum === 0 || failedThumbnailRequests.has(idNum)) return;
-    if (!highPriority && requestedThumbnailRequests.has(idNum)) return;
+    if (!idNum || idNum === 0) return;
+    if (highPriority) failedThumbnailRequests.delete(idNum);
+    else if (failedThumbnailRequests.has(idNum)) return;
+    const lastRequestAt = thumbnailRequestTimes.get(idNum) || 0;
+    if (!highPriority && requestedThumbnailRequests.has(idNum) && (Date.now() - lastRequestAt) < 8000) return;
+    if (!highPriority && requestedThumbnailRequests.has(idNum)) {
+        requestedThumbnailRequests.delete(idNum);
+        thumbnailRequestTimes.delete(idNum);
+    }
 
     if (highPriority) {
         requestedThumbnailRequests.add(idNum);
+        thumbnailRequestTimes.set(idNum, Date.now());
         window.RequestThumbnail(JSON.stringify({ rawIDs: [idNum], highPriority: true }));
+        scheduleVisibleThumbnailRetry();
         return;
     }
 
@@ -3810,7 +3943,7 @@ function queueThumbnailRequest(rawID, highPriority = false) {
             thumbnailBatchTimeout = null;
             if (isInventoryScrolling) return;
             flushPendingThumbnails();
-        }, 120);
+        }, 60);
     }
 }
 
@@ -3820,13 +3953,22 @@ function flushPendingThumbnails() {
         thumbnailBatchTimeout = null;
     }
     if (pendingThumbnailRequests.size > 0) {
-        const allIds = Array.from(pendingThumbnailRequests).slice(0, 6);
+        const allIds = Array.from(pendingThumbnailRequests).slice(0, 48);
         for (let i = 0; i < allIds.length; i++) {
             requestedThumbnailRequests.add(allIds[i]);
+            thumbnailRequestTimes.set(allIds[i], Date.now());
+            pendingThumbnailRequests.delete(allIds[i]);
         }
-        pendingThumbnailRequests.clear();
         if (typeof window.RequestThumbnail === 'function') {
             window.RequestThumbnail(JSON.stringify({ rawIDs: allIds, highPriority: false }));
+            scheduleVisibleThumbnailRetry();
+            scheduleVisibleThumbnailScan(220);
+        }
+        if (pendingThumbnailRequests.size > 0) {
+            thumbnailBatchTimeout = setTimeout(() => {
+                thumbnailBatchTimeout = null;
+                if (!isInventoryScrolling) flushPendingThumbnails();
+            }, 60);
         }
     } else {
         requestVisibleThumbnails();
@@ -3872,7 +4014,7 @@ function observeThumbnailCard(card) {
                     }
                 }
             });
-        }, { root: scrollable, rootMargin: '80px 0px' });
+        }, { root: scrollable, rootMargin: '120px 0px' });
     }
     thumbnailIntersectionObserver.observe(card);
 }
@@ -3883,8 +4025,10 @@ function observeModSection(sec) {
     if (!modSectionObserver) {
         const scrollable = document.getElementById('inventory-body-scrollable') || (typeof document.querySelector === 'function' ? document.querySelector('#panel-inventory .panel-body-scrollable') : null);
         modSectionObserver = new IntersectionObserver((entries) => {
-            if (isInventoryScrolling || isMouseLeftDown) return;
             entries.forEach(entry => {
+                if (entry.isIntersecting) inventoryNearModSections.add(entry.target);
+                else inventoryNearModSections.delete(entry.target);
+                if (isInventoryScrolling || isMouseLeftDown) return;
                 if (entry.isIntersecting) {
                     const secEl = entry.target;
                     if (!secEl.classList.contains('collapsed')) {
@@ -3910,7 +4054,7 @@ function observeModSection(sec) {
                     }
                 }
             });
-        }, { root: scrollable, rootMargin: '100px 0px' });
+        }, { root: scrollable, rootMargin: '300px 0px' });
     }
     modSectionObserver.observe(sec);
 }
@@ -4084,8 +4228,8 @@ function createInventoryItemElement(item, srcUpper) {
         card.innerHTML = `
             <div class="item-left-info">
                 <div class="item-meta-titles">
-                    <span class="item-name-text">${item.name}</span>
-                    <span class="item-sub-desc">${item.type || 'Apparel'} &bull; Wt ${Number(item.weight || 0).toFixed(1)} &bull; ${item.value || 0}g</span>
+                    <span class="item-name-text">${escapeHtml(item.name)}</span>
+                    <span class="item-sub-desc">${escapeHtml(item.type || 'Apparel')} &bull; Wt ${Number(item.weight || 0).toFixed(1)} &bull; ${Number(item.value || 0)}g</span>
                 </div>
             </div>
             <div class="item-right-stats">
@@ -4097,14 +4241,14 @@ function createInventoryItemElement(item, srcUpper) {
         const hasThumb = item.thumbnail && item.thumbnail.length > 0;
         const slotSvg = getItemSlotSvg(item);
         const thumbHtml = hasThumb
-            ? `<img class="item-thumb-img" data-src="${item.thumbnail}" alt="" style="display:none;"><span class="item-thumb-placeholder">${slotSvg}</span>`
+            ? `<img class="item-thumb-img" src="${escapeHtml(item.thumbnail)}" loading="lazy" alt="" onload="this.style.display='block';if(this.nextElementSibling)this.nextElementSibling.style.display='none';" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';"><span class="item-thumb-placeholder" style="display:none;">${slotSvg}</span>`
             : `<span class="item-thumb-placeholder">${slotSvg}</span>`;
         card.innerHTML = `
-            <span class="card-type-tag">${item.type || 'Armor'}</span>
+            <span class="card-type-tag">${escapeHtml(item.type || 'Armor')}</span>
             <span class="card-equipped-indicator"></span>
             <div class="item-badges-strip">${badgeTagsHtml}</div>
             <div class="item-thumb-wrapper">${thumbHtml}</div>
-            <div class="card-name-label" title="${item.name}">${item.name}</div>
+            <div class="card-name-label" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
             <div class="card-stat-pill">ARM ${item.armor || 0} &bull; ${Number(item.weight || 0).toFixed(1)}w</div>
         `;
     } else {
@@ -4112,14 +4256,14 @@ function createInventoryItemElement(item, srcUpper) {
         const hasThumb = item.thumbnail && item.thumbnail.length > 0;
         const slotSvg = getItemSlotSvg(item);
         const thumbHtml = hasThumb
-            ? `<div class="item-row-thumb-frame"><img class="item-thumb-img" data-src="${item.thumbnail}" alt="" style="display:none;"><span class="item-thumb-placeholder">${slotSvg}</span></div>`
+            ? `<div class="item-row-thumb-frame"><img class="item-thumb-img" src="${escapeHtml(item.thumbnail)}" loading="lazy" alt="" onload="this.style.display='block';if(this.nextElementSibling)this.nextElementSibling.style.display='none';" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';"><span class="item-thumb-placeholder" style="display:none;">${slotSvg}</span></div>`
             : `<div class="item-row-thumb-frame"><span class="item-thumb-placeholder">${slotSvg}</span></div>`;
         card.innerHTML = `
             <div class="item-left-info">
                 ${thumbHtml}
                 <div class="item-meta-titles">
-                    <span class="item-name-text">${item.name}</span>
-                    <span class="item-sub-desc">${item.type || 'Apparel'} &bull; Wt ${Number(item.weight || 0).toFixed(1)} &bull; ${item.value || 0}g</span>
+                    <span class="item-name-text">${escapeHtml(item.name)}</span>
+                    <span class="item-sub-desc">${escapeHtml(item.type || 'Apparel')} &bull; Wt ${Number(item.weight || 0).toFixed(1)} &bull; ${Number(item.value || 0)}g</span>
                 </div>
             </div>
             <div class="item-right-stats">
@@ -4267,6 +4411,7 @@ if (typeof window !== 'undefined') window.isInventoryScrolling = false;
 let scrollStopTimer = null;
 let isMouseLeftDown = false;
 let scrollChunkRafPending = false;
+let groupedScrollPopulateRafPending = false;
 
 if (typeof window !== 'undefined' && !window._hasInventoryScrollMouseListeners) {
     window._hasInventoryScrollMouseListeners = true;
@@ -4280,11 +4425,13 @@ if (typeof window !== 'undefined' && !window._hasInventoryScrollMouseListeners) 
             if (isInventoryScrolling || scrollStopTimer) {
                 if (scrollStopTimer) clearTimeout(scrollStopTimer);
                 scrollStopTimer = setTimeout(() => {
+                    scrollStopTimer = null;
                     isInventoryScrolling = false;
                     if (typeof window !== 'undefined') window.isInventoryScrolling = false;
+                    virtualizeFarModSections();
                     populateVisibleUncollapsedSections();
                     flushPendingThumbnails();
-                }, 250);
+                }, 80);
             }
         }
     }, { capture: true, passive: true });
@@ -4303,39 +4450,54 @@ function requestVisibleThumbnails() {
     if (!cards || cards.length === 0) return;
 
     const visibleIds = [];
+    const visibleRawIds = new Set();
+    const now = Date.now();
     for (let i = 0; i < cards.length; ++i) {
         const card = cards[i];
         if (card.offsetParent === null) continue;
         if (typeof card.getBoundingClientRect !== 'function') continue;
         const cRect = card.getBoundingClientRect();
-        if (cRect.top > (sRect.bottom + 120)) {
-            break;
+        if (cRect.top > (sRect.bottom + 200)) {
+            continue;
         }
-        if (cRect.bottom >= (sRect.top - 60) && cRect.top <= (sRect.bottom + 60)) {
+        if (cRect.bottom >= (sRect.top - 120) && cRect.top <= (sRect.bottom + 160)) {
             const lazyImg = card.querySelector('.item-thumb-img[data-src]');
             if (lazyImg) {
+                const plc = card.querySelector('.item-thumb-placeholder');
+                lazyImg.onload = () => {
+                    lazyImg.style.display = 'block';
+                    if (plc) plc.style.display = 'none';
+                };
+                lazyImg.onerror = () => {
+                    lazyImg.style.display = 'none';
+                    if (plc) plc.style.display = 'flex';
+                };
                 lazyImg.src = lazyImg.getAttribute('data-src');
                 lazyImg.removeAttribute('data-src');
-                lazyImg.style.display = 'block';
-                const plc = card.querySelector('.item-thumb-placeholder');
-                if (plc) plc.style.display = 'none';
             }
             const img = card.querySelector('.item-thumb-img');
             if (!img || !img.src) {
                 const rawId = card.getAttribute('data-raw-id');
                 if (rawId) {
                     const idNum = Number(rawId);
-                    if (idNum && !visibleIds.includes(idNum)) {
+                    if (idNum) visibleRawIds.add(idNum);
+                    const lastRequestAt = thumbnailRequestTimes.get(idNum) || 0;
+                    const recentlyRequested = requestedThumbnailRequests.has(idNum) && (now - lastRequestAt) < 8000;
+                    if (idNum && !failedThumbnailRequests.has(idNum) && !pendingThumbnailRequests.has(idNum) && !recentlyRequested && !visibleIds.includes(idNum)) {
                         visibleIds.push(idNum);
-                        if (visibleIds.length >= 6) break;
                     }
                 }
             }
         }
     }
 
-    if (visibleIds.length > 0 && typeof window.RequestThumbnail === 'function') {
-        window.RequestThumbnail(JSON.stringify({ rawIDs: visibleIds, highPriority: false }));
+    Array.from(pendingThumbnailRequests).forEach(id => {
+        if (!visibleRawIds.has(id)) pendingThumbnailRequests.delete(id);
+    });
+
+    if (visibleIds.length > 0) {
+        visibleIds.forEach(id => queueThumbnailRequest(id, false));
+        scheduleVisibleThumbnailScan(200);
     }
 }
 
@@ -4343,22 +4505,41 @@ function setupInventoryScrollChunking() {
     const scrollable = document.getElementById('inventory-body-scrollable') || (typeof document.querySelector === 'function' ? document.querySelector('#panel-inventory .panel-body-scrollable') : null);
     if (scrollable && !scrollable._hasChunkScroll) {
         scrollable._hasChunkScroll = true;
+        const finishInventoryScroll = () => {
+            if (isMouseLeftDown) return;
+            scrollStopTimer = null;
+            isInventoryScrolling = false;
+            if (typeof window !== 'undefined') window.isInventoryScrolling = false;
+            virtualizeFarModSections();
+            populateVisibleUncollapsedSections();
+            flushPendingThumbnails();
+        };
         scrollable.addEventListener('scroll', () => {
             isInventoryScrolling = true;
             if (typeof window !== 'undefined') window.isInventoryScrolling = true;
-            pendingThumbnailRequests.clear();
-            if (thumbnailBatchTimeout) {
-                clearTimeout(thumbnailBatchTimeout);
-                thumbnailBatchTimeout = null;
-            }
+            // Always keep a fallback. Some embedded Chromium/Prisma builds
+            // expose onscrollend but fail to dispatch it for scrollbar drags.
             if (scrollStopTimer) clearTimeout(scrollStopTimer);
-            scrollStopTimer = setTimeout(() => {
-                if (isMouseLeftDown) return;
-                isInventoryScrolling = false;
-                if (typeof window !== 'undefined') window.isInventoryScrolling = false;
-                populateVisibleUncollapsedSections();
-                flushPendingThumbnails();
-            }, 250);
+            scrollStopTimer = setTimeout(finishInventoryScroll, 140);
+
+            if (inventoryGroupByMod && !isMouseLeftDown && !groupedScrollPopulateRafPending) {
+                const nowMs = Date.now();
+                if (!scrollable._lastGroupedPopulateAt || (nowMs - scrollable._lastGroupedPopulateAt) >= 120) {
+                    scrollable._lastGroupedPopulateAt = nowMs;
+                    groupedScrollPopulateRafPending = true;
+                    requestAnimationFrame(() => {
+                        groupedScrollPopulateRafPending = false;
+                        populateVisibleUncollapsedSections();
+                        if (populatedModSections.size > 10) {
+                            if (scrollStopTimer) {
+                                clearTimeout(scrollStopTimer);
+                                scrollStopTimer = setTimeout(finishInventoryScroll, 90);
+                            }
+                        }
+                        scheduleVisibleThumbnailScan(60);
+                    });
+                }
+            }
 
             if (!inventoryGroupByMod && !scrollChunkRafPending) {
                 scrollChunkRafPending = true;
@@ -4375,6 +4556,15 @@ function setupInventoryScrollChunking() {
                 });
             }
         }, { passive: true });
+        if ('onscrollend' in scrollable) {
+            scrollable.addEventListener('scrollend', () => {
+                if (scrollStopTimer) {
+                    clearTimeout(scrollStopTimer);
+                    scrollStopTimer = null;
+                }
+                finishInventoryScroll();
+            }, { passive: true });
+        }
     }
 }
 
@@ -4389,6 +4579,8 @@ function renderInventoryList(isChunkAppend) {
             modSectionObserver.disconnect();
             modSectionObserver = null;
         }
+        inventoryNearModSections.clear();
+        populatedModSections.clear();
     }
     setupInventoryScrollChunking();
     updateUiForPreviewsSetting();
@@ -4500,6 +4692,7 @@ function renderInventoryList(isChunkAppend) {
                 const section = document.createElement('div');
                 section.className = 'mod-group-section' + (isCollapsed ? ' collapsed' : '');
                 section.setAttribute('data-mod-name', modName);
+                section.setAttribute('data-item-count', String(count));
 
                 const header = document.createElement('div');
                 header.className = 'mod-header-banner';
@@ -4538,8 +4731,12 @@ function renderInventoryList(isChunkAppend) {
                 if (!isCollapsed) {
                     const cached = getCachedModItems(modName);
                     if (cached && Array.isArray(cached)) {
-                        const sortedGroupItems = sortInventoryItems(getFilteredModCatalogItems(modName));
-                        renderModItemsIntoGrid(gridContainer, sortedGroupItems, 'MODEX');
+                        if (summariesToRender.length <= 12 || i < 2) {
+                            const sortedGroupItems = sortInventoryItems(getFilteredModCatalogItems(modName));
+                            renderModItemsIntoGrid(gridContainer, sortedGroupItems, 'MODEX');
+                        } else {
+                            reserveModGridSpace(section, gridContainer, count);
+                        }
                     } else if (i < 3) {
                         gridContainer.style.minHeight = '140px';
                         gridContainer.innerHTML = '<div class="mod-catalog-loading">Fetching mod items...</div>';
@@ -4577,6 +4774,7 @@ function renderInventoryList(isChunkAppend) {
 
             const modNames = Object.keys(groups);
             modNames.sort((a, b) => a.localeCompare(b));
+            const eagerlyRenderSmallInventory = modNames.length <= 12 && items.length <= 240;
 
             const hasAnyState = (expandedInventoryMods.size > 0 || collapsedInventoryMods.size > 0);
             const fragment = document.createDocumentFragment();
@@ -4599,6 +4797,7 @@ function renderInventoryList(isChunkAppend) {
                 const section = document.createElement('div');
                 section.className = 'mod-group-section' + (isCollapsed ? ' collapsed' : '');
                 section.setAttribute('data-mod-name', modName);
+                section.setAttribute('data-item-count', String(groupList.length));
 
                 const header = document.createElement('div');
                 header.className = 'mod-header-banner';
@@ -4635,8 +4834,12 @@ function renderInventoryList(isChunkAppend) {
                 gridContainer.className = 'mod-items-grid';
 
                 if (!isCollapsed) {
-                    const sortedGroupItems = sortInventoryItems(groupList);
-                    renderModItemsIntoGrid(gridContainer, sortedGroupItems, srcUpper);
+                    if (eagerlyRenderSmallInventory || i < 2) {
+                        const sortedGroupItems = sortInventoryItems(groupList);
+                        renderModItemsIntoGrid(gridContainer, sortedGroupItems, srcUpper);
+                    } else {
+                        reserveModGridSpace(section, gridContainer, groupList.length);
+                    }
                     if (typeof observeModSection === 'function') {
                         observeModSection(section);
                     }
@@ -4806,7 +5009,7 @@ function showItemContextMenu(x, y, item) {
                 if (fol.type !== 'PLAYER' && fol.id && fol.id.toUpperCase() !== '0X00000007' && fol.id.toUpperCase() !== '0X00000014') {
                     const btnFol = document.createElement('div');
                     btnFol.className = 'ctx-item';
-                    btnFol.innerHTML = '<span>👤 Give & Equip to ' + (fol.name || 'Follower') + '</span>';
+                    btnFol.innerHTML = '<span>👤 Give & Equip to ' + escapeHtml(fol.name || 'Follower') + '</span>';
                     btnFol.onclick = (e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -4830,12 +5033,7 @@ function showItemContextMenu(x, y, item) {
         if (srcUpper !== currentItemSource && srcUpper !== 'MODEX') {
             const btnSingle = document.createElement('div');
             btnSingle.className = 'ctx-item';
-            btnSingle.innerHTML = '<span>' + src.name + '</span>';
-            btnSingle.onmousedown = (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                ctxItemTransfer(src.id);
-            };
+            btnSingle.innerHTML = '<span>' + escapeHtml(src.name) + '</span>';
             btnSingle.onclick = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -4846,12 +5044,7 @@ function showItemContextMenu(x, y, item) {
             if (allTargetsList) {
                 const btnAll = document.createElement('div');
                 btnAll.className = 'ctx-item';
-                btnAll.innerHTML = '<span>' + src.name + '</span>';
-                btnAll.onmousedown = (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    ctxTransferAllTo(src.id);
-                };
+                btnAll.innerHTML = '<span>' + escapeHtml(src.name) + '</span>';
                 btnAll.onclick = (e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -4893,12 +5086,7 @@ function openTransferAllMenu(e) {
         if (sUpper !== currentSource && sUpper !== 'MODEX') {
             const btn = document.createElement('div');
             btn.className = 'ctx-item';
-            btn.innerHTML = '<span>' + src.name + '</span>';
-            btn.onmousedown = (ev) => {
-                ev.preventDefault();
-                ev.stopPropagation();
-                ctxTransferAllTo(src.id);
-            };
+            btn.innerHTML = '<span>' + escapeHtml(src.name) + '</span>';
             btn.onclick = (ev) => {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -5114,6 +5302,12 @@ function applySingleThumbnailReady(data) {
     if (!data || !data.rawID || !data.thumbnail) return;
 
     const rawIdStr = String(data.rawID);
+    const rawIdNum = Number(data.rawID);
+    pendingThumbnailRequests.delete(rawIdNum);
+    requestedThumbnailRequests.delete(rawIdNum);
+    thumbnailRequestTimes.delete(rawIdNum);
+    failedThumbnailRequests.delete(rawIdNum);
+    thumbnailFailureCounts.delete(rawIdNum);
     const formIdStr = ('0x' + Number(data.rawID).toString(16).toUpperCase());
 
     const updateItemInList = (list) => {
@@ -5212,9 +5406,16 @@ function applySingleThumbnailReady(data) {
         const inspectImg = document.getElementById('inspect-preview-img');
         const inspectPlc = document.getElementById('inspect-preview-placeholder');
         if (inspectImg && inspectPlc) {
+            inspectImg.onload = () => {
+                inspectImg.style.display = 'block';
+                inspectPlc.style.display = 'none';
+            };
+            inspectImg.onerror = () => {
+                failedThumbnailRequests.add(rawIdNum);
+                inspectImg.style.display = 'none';
+                inspectPlc.style.display = 'flex';
+            };
             inspectImg.src = data.thumbnail;
-            inspectImg.style.display = 'block';
-            inspectPlc.style.display = 'none';
         }
     }
 }
@@ -5228,10 +5429,12 @@ window.onThumbnailReady = function(argument) {
 
     if (Array.isArray(data)) {
         data.forEach(applySingleThumbnailReady);
+        scheduleVisibleThumbnailScan(220);
         return;
     }
 
     applySingleThumbnailReady(data);
+    scheduleVisibleThumbnailScan(220);
 };
 
 window.onThumbnailFailed = function(argument) {
@@ -5240,6 +5443,7 @@ window.onThumbnailFailed = function(argument) {
         failedThumbnailRequests.add(rawId);
         pendingThumbnailRequests.delete(rawId);
         requestedThumbnailRequests.delete(rawId);
+        thumbnailRequestTimes.delete(rawId);
     }
 };
 
@@ -5265,6 +5469,8 @@ function clearLoadedThumbnails() {
     pendingThumbnailRequests.clear();
     requestedThumbnailRequests.clear();
     failedThumbnailRequests.clear();
+    thumbnailRequestTimes.clear();
+    thumbnailFailureCounts.clear();
     if (typeof renderCurrentView === 'function') renderCurrentView();
     if (typeof updateWheelUI === 'function') updateWheelUI();
 }
@@ -5303,7 +5509,7 @@ function renderSlotsRail() {
         const displayName = (s.name && s.name.trim().length > 0) ? s.name : ('Outfit ' + (realIdx + 1));
         const itemCount = (s.items && s.items.length > 0) ? s.items.length : (s.count || 0);
 
-        card.innerHTML = '<div class="slot-card-texts"><span class="slot-card-name">' + displayName + '</span><span class="slot-card-sub">Slot ' + (realIdx + 1) + ' &bull; ' + itemCount + ' pcs</span></div>' + pipHtml;
+        card.innerHTML = '<div class="slot-card-texts"><span class="slot-card-name">' + escapeHtml(displayName) + '</span><span class="slot-card-sub">Slot ' + (realIdx + 1) + ' &bull; ' + itemCount + ' pcs</span></div>' + pipHtml;
 
         card.addEventListener('mousedown', (e) => {
             if (e.button === 0) {
@@ -5509,7 +5715,10 @@ function renderDrawerItemsList(slot) {
                 name: resolvedName || 'Apparel Item',
                 rawID: rId,
                 id: itemEntry.id || ('0x' + Number(rId).toString(16).toUpperCase()),
-                type: itemEntry.type || itemEntry.category || 'Armor'
+                type: itemEntry.type || itemEntry.category || 'Armor',
+                uniqueID: itemEntry.uniqueID || 0,
+                enchantmentID: itemEntry.enchantmentID || 0,
+                customName: itemEntry.customName || ''
             };
         } else {
             const formIdNum = typeof itemEntry === 'number' ? itemEntry : (parseInt(itemEntry, 16) || 0);
@@ -5528,7 +5737,7 @@ function renderDrawerItemsList(slot) {
 
         const infoDiv = document.createElement('div');
         infoDiv.className = 'drawer-item-info';
-        infoDiv.innerHTML = `<span>${itemObj.name}</span>`;
+        infoDiv.innerHTML = `<span>${escapeHtml(itemObj.name)}</span>`;
 
         const actionsDiv = document.createElement('div');
         actionsDiv.className = 'drawer-item-actions';
@@ -5541,15 +5750,10 @@ function renderDrawerItemsList(slot) {
         removeBtn.className = 'btn-remove-item-cross';
         removeBtn.title = 'Remove item';
         removeBtn.innerHTML = '&#x2715;';
-        removeBtn.onmousedown = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            removeItemFromCurrentSlot(itemObj.rawID, itemObj.id, itemIdx);
-        };
         removeBtn.onclick = (e) => {
             e.preventDefault();
             e.stopPropagation();
-            removeItemFromCurrentSlot(itemObj.rawID, itemObj.id, itemIdx);
+            removeItemFromCurrentSlot(itemObj, itemIdx);
         };
 
         actionsDiv.appendChild(typeTag);
@@ -5562,16 +5766,19 @@ function renderDrawerItemsList(slot) {
     list.appendChild(fragment);
 }
 
-function removeItemFromCurrentSlot(rawID, idStr, itemIdx) {
-    const rawIdVal = rawID || parseInt(idStr, 16) || 0;
-    const idStrVal = idStr || ('0x' + Number(rawIdVal).toString(16).toUpperCase());
+function removeItemFromCurrentSlot(item, itemIdx) {
+    const rawIdVal = item.rawID || parseInt(item.id, 16) || 0;
+    const idStrVal = item.id || ('0x' + Number(rawIdVal).toString(16).toUpperCase());
 
     if (typeof window.RemoveItemFromSlot === 'function' && currentWheelData) {
         window.RemoveItemFromSlot(JSON.stringify({
             wheelIndex: currentWheelData.wheelIndex || 0,
             slotIndex: selectedSlotIndex,
             rawID: rawIdVal,
-            id: idStrVal
+            id: idStrVal,
+            uniqueID: item.uniqueID || 0,
+            enchantmentID: item.enchantmentID || 0,
+            customName: item.customName || ''
         }));
     }
 

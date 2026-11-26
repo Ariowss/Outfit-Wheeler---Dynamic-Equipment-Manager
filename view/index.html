@@ -76,24 +76,24 @@
                     </div>
                     <div class="custom-sort-list" id="custom-sort-list" style="display: none;">
                         <div class="sort-optgroup-title">Alphabetical</div>
-                        <div class="sort-item active" data-sort="name_asc" onmousedown="selectSortOption('name_asc', this, event)" onclick="selectSortOption('name_asc', this, event)">Name (A &rarr; Z)</div>
-                        <div class="sort-item" data-sort="name_desc" onmousedown="selectSortOption('name_desc', this, event)" onclick="selectSortOption('name_desc', this, event)">Name (Z &rarr; A)</div>
+                        <div class="sort-item active" data-sort="name_asc" onclick="selectSortOption('name_asc', this, event)">Name (A &rarr; Z)</div>
+                        <div class="sort-item" data-sort="name_desc" onclick="selectSortOption('name_desc', this, event)">Name (Z &rarr; A)</div>
 
                         <div class="sort-optgroup-title">Combat &amp; Armor</div>
-                        <div class="sort-item" data-sort="rating_desc" onmousedown="selectSortOption('rating_desc', this, event)" onclick="selectSortOption('rating_desc', this, event)">Armor Rating (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="rating_asc" onmousedown="selectSortOption('rating_asc', this, event)" onclick="selectSortOption('rating_asc', this, event)">Armor Rating (Low &rarr; High)</div>
-                        <div class="sort-item" data-sort="class_order" onmousedown="selectSortOption('class_order', this, event)" onclick="selectSortOption('class_order', this, event)">Class (Heavy &rarr; Light &rarr; Cloth)</div>
-                        <div class="sort-item" data-sort="slot_order" onmousedown="selectSortOption('slot_order', this, event)" onclick="selectSortOption('slot_order', this, event)">Body Slot (Head &rarr; Feet)</div>
+                        <div class="sort-item" data-sort="rating_desc" onclick="selectSortOption('rating_desc', this, event)">Armor Rating (High &rarr; Low)</div>
+                        <div class="sort-item" data-sort="rating_asc" onclick="selectSortOption('rating_asc', this, event)">Armor Rating (Low &rarr; High)</div>
+                        <div class="sort-item" data-sort="class_order" onclick="selectSortOption('class_order', this, event)">Class (Heavy &rarr; Light &rarr; Cloth)</div>
+                        <div class="sort-item" data-sort="slot_order" onclick="selectSortOption('slot_order', this, event)">Body Slot (Head &rarr; Feet)</div>
 
                         <div class="sort-optgroup-title">Weight &amp; Value</div>
-                        <div class="sort-item" data-sort="weight_asc" onmousedown="selectSortOption('weight_asc', this, event)" onclick="selectSortOption('weight_asc', this, event)">Weight (Low &rarr; High)</div>
-                        <div class="sort-item" data-sort="weight_desc" onmousedown="selectSortOption('weight_desc', this, event)" onclick="selectSortOption('weight_desc', this, event)">Weight (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="value_desc" onmousedown="selectSortOption('value_desc', this, event)" onclick="selectSortOption('value_desc', this, event)">Value (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="value_asc" onmousedown="selectSortOption('value_asc', this, event)" onclick="selectSortOption('value_asc', this, event)">Value (Low &rarr; High)</div>
+                        <div class="sort-item" data-sort="weight_asc" onclick="selectSortOption('weight_asc', this, event)">Weight (Low &rarr; High)</div>
+                        <div class="sort-item" data-sort="weight_desc" onclick="selectSortOption('weight_desc', this, event)">Weight (High &rarr; Low)</div>
+                        <div class="sort-item" data-sort="value_desc" onclick="selectSortOption('value_desc', this, event)">Value (High &rarr; Low)</div>
+                        <div class="sort-item" data-sort="value_asc" onclick="selectSortOption('value_asc', this, event)">Value (Low &rarr; High)</div>
 
                         <div class="sort-optgroup-title">Status</div>
-                        <div class="sort-item" data-sort="equipped_first" onmousedown="selectSortOption('equipped_first', this, event)" onclick="selectSortOption('equipped_first', this, event)">Equipped First</div>
-                        <div class="sort-item" data-sort="enchanted_first" onmousedown="selectSortOption('enchanted_first', this, event)" onclick="selectSortOption('enchanted_first', this, event)">Enchanted First</div>
+                        <div class="sort-item" data-sort="equipped_first" onclick="selectSortOption('equipped_first', this, event)">Equipped First</div>
+                        <div class="sort-item" data-sort="enchanted_first" onclick="selectSortOption('enchanted_first', this, event)">Enchanted First</div>
                     </div>
                 </div>
 
@@ -231,49 +231,49 @@
                     <button type="button" id="btn-reset-pose" class="btn-reset-pose" onclick="resetStudioPose(event)" title="Reset to default stand">&#x23F9; Reset</button>
                 </div>
                 <div id="studio-pose-dropdown-menu" class="studio-pose-dropdown-menu open-down" style="display:none;">
-                    <div class="pose-menu-item active" data-pose="IdleForceDefaultState" data-name="Default Stand" onmousedown="selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', event)" onclick="selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', event)">
+                    <div class="pose-menu-item active" data-pose="IdleForceDefaultState" data-name="Default Stand" onclick="selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', event)">
                         <span>Default Stand</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
                     <div class="pose-menu-group-label">Vanilla Idles</div>
-                    <div class="pose-menu-item" data-pose="IdleWarmHands" data-name="Warm Hands" onmousedown="selectStudioPoseOption('IdleWarmHands', 'Warm Hands', event)" onclick="selectStudioPoseOption('IdleWarmHands', 'Warm Hands', event)">
+                    <div class="pose-menu-item" data-pose="IdleWarmHands" data-name="Warm Hands" onclick="selectStudioPoseOption('IdleWarmHands', 'Warm Hands', event)">
                         <span>Warm Hands</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCrossArms" data-name="Cross Arms" onmousedown="selectStudioPoseOption('IdleCrossArms', 'Cross Arms', event)" onclick="selectStudioPoseOption('IdleCrossArms', 'Cross Arms', event)">
+                    <div class="pose-menu-item" data-pose="IdleCrossArms" data-name="Cross Arms" onclick="selectStudioPoseOption('IdleCrossArms', 'Cross Arms', event)">
                         <span>Cross Arms</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleSalute" data-name="Salute" onmousedown="selectStudioPoseOption('IdleSalute', 'Salute', event)" onclick="selectStudioPoseOption('IdleSalute', 'Salute', event)">
+                    <div class="pose-menu-item" data-pose="IdleSalute" data-name="Salute" onclick="selectStudioPoseOption('IdleSalute', 'Salute', event)">
                         <span>Salute</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCivilWarCheer" data-name="Cheer" onmousedown="selectStudioPoseOption('IdleCivilWarCheer', 'Cheer', event)" onclick="selectStudioPoseOption('IdleCivilWarCheer', 'Cheer', event)">
+                    <div class="pose-menu-item" data-pose="IdleCivilWarCheer" data-name="Cheer" onclick="selectStudioPoseOption('IdleCivilWarCheer', 'Cheer', event)">
                         <span>Cheer</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdlePray" data-name="Pray" onmousedown="selectStudioPoseOption('IdlePray', 'Pray', event)" onclick="selectStudioPoseOption('IdlePray', 'Pray', event)">
+                    <div class="pose-menu-item" data-pose="IdlePray" data-name="Pray" onclick="selectStudioPoseOption('IdlePray', 'Pray', event)">
                         <span>Pray</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleSurrender" data-name="Surrender" onmousedown="selectStudioPoseOption('IdleSurrender', 'Surrender', event)" onclick="selectStudioPoseOption('IdleSurrender', 'Surrender', event)">
+                    <div class="pose-menu-item" data-pose="IdleSurrender" data-name="Surrender" onclick="selectStudioPoseOption('IdleSurrender', 'Surrender', event)">
                         <span>Surrender</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleApplaud" data-name="Applaud" onmousedown="selectStudioPoseOption('IdleApplaud', 'Applaud', event)" onclick="selectStudioPoseOption('IdleApplaud', 'Applaud', event)">
+                    <div class="pose-menu-item" data-pose="IdleApplaud" data-name="Applaud" onclick="selectStudioPoseOption('IdleApplaud', 'Applaud', event)">
                         <span>Applaud</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
                     <div class="pose-menu-group-label">Compatibility</div>
-                    <div class="pose-menu-item" data-pose="IdleHandsOnHips" data-name="Hands on Hips" onmousedown="selectStudioPoseOption('IdleHandsOnHips', 'Hands on Hips', event)" onclick="selectStudioPoseOption('IdleHandsOnHips', 'Hands on Hips', event)">
+                    <div class="pose-menu-item" data-pose="IdleHandsOnHips" data-name="Hands on Hips" onclick="selectStudioPoseOption('IdleHandsOnHips', 'Hands on Hips', event)">
                         <span>Hands on Hips</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleModelRunway" data-name="Runway Pose" onmousedown="selectStudioPoseOption('IdleModelRunway', 'Runway Pose', event)" onclick="selectStudioPoseOption('IdleModelRunway', 'Runway Pose', event)">
+                    <div class="pose-menu-item" data-pose="IdleModelRunway" data-name="Runway Pose" onclick="selectStudioPoseOption('IdleModelRunway', 'Runway Pose', event)">
                         <span>Runway Pose</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCombatReady" data-name="Combat Ready" onmousedown="selectStudioPoseOption('IdleCombatReady', 'Combat Ready', event)" onclick="selectStudioPoseOption('IdleCombatReady', 'Combat Ready', event)">
+                    <div class="pose-menu-item" data-pose="IdleCombatReady" data-name="Combat Ready" onclick="selectStudioPoseOption('IdleCombatReady', 'Combat Ready', event)">
                         <span>Combat Ready</span>
                         <span class="pose-check">&#x2713;</span>
                     </div>
