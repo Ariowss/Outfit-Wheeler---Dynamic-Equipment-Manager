@@ -357,6 +357,85 @@ runTest('Bug 11: Source Code Audit - Input toggle strictly uses IsDown to preven
     assert.ok(inputSrc.includes('if (buttonEvent->IsDown())'), 'Toggle handling must check IsDown');
 });
 
+runTest('Regression 12: PrismaUI startup is retried and clean packages contain the view', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../src/main.cpp'), 'utf8');
+    const inputSrc = fs.readFileSync(path.resolve(__dirname, '../src/InputHandler.cpp'), 'utf8');
+    const xmake = fs.readFileSync(path.resolve(__dirname, '../xmake.lua'), 'utf8');
+    assert.ok(mainSrc.match(/kPostLoadGame[\s\S]*?EnsurePrismaView\(\)/), 'Post-load must retry PrismaUI');
+    assert.ok(inputSrc.match(/void OpenWheel\([^)]*\)[\s\S]*?EnsurePrismaView\(\)/), 'Opening the wheel must retry PrismaUI');
+    assert.ok(xmake.includes('view/(**)'), 'Release package must contain the PrismaUI view');
+});
+
+runTest('Regression 13: follower outfits survive cell changes without mutating ActorBase defaults', () => {
+    const equipment = fs.readFileSync(path.resolve(__dirname, '../src/EquipmentManager.cpp'), 'utf8');
+    const queue = fs.readFileSync(path.resolve(__dirname, '../src/ExecutionQueue.cpp'), 'utf8');
+    const manager = fs.readFileSync(path.resolve(__dirname, '../src/AdaptiveWardrobeManager.cpp'), 'utf8');
+    const updateBody = queue.slice(queue.indexOf('void ExecutionQueue::Update()'), queue.indexOf('void ExecutionQueue::EvaluateAndQueueChange'));
+    assert.ok(!equipment.includes('defaultOutfit = nullptr'), 'Never permanently mutate a follower base default outfit');
+    assert.ok(!equipment.includes('sleepOutfit = nullptr'), 'Never permanently mutate a follower base sleep outfit');
+    assert.ok(queue.includes('ReapplyCurrentManagedOutfits'), 'Managed outfits must be reapplied after a cell load');
+    assert.ok(queue.includes('kManagedReapplyAttempts = 12'), 'Cell-load recovery must span delayed follower outfit reconstruction');
+    assert.ok(queue.includes('IsExactManagedOutfitWorn'), 'Retries must not repeatedly equip an outfit that is already exact');
+    assert.ok(updateBody.indexOf('g_managedReapplyAttemptsRemaining') < updateBody.indexOf('if (!g_autoSystemEnabled) return;'), 'Manual outfit recovery must run while the automatic changer is disabled');
+    assert.ok(/QueueManagedOutfitReapply\(\);\s*EvaluateAndQueueChange\(false\);/.test(queue), 'Loading-menu close must restart the recovery window');
+    assert.ok(manager.includes('GetManagedActorIDs() const'), 'Recovery must include managed custom followers, not only current teammates');
+});
+
+runTest('Regression 14: water, city and home automatic conditions are wired to runtime state', () => {
+    const queue = fs.readFileSync(path.resolve(__dirname, '../src/ExecutionQueue.cpp'), 'utf8');
+    assert.ok(queue.includes('a_actor->IsInWater()'), 'In-water must use the actor runtime state');
+    assert.ok(queue.includes('g_autoCity'), 'City/town context must honor its setting');
+    assert.ok(queue.includes('g_autoHome'), 'Home context must honor its setting');
+});
+
+runTest('Regression 15: UI actions have one activation path and classic rename stops bubbling', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../view/index.html'), 'utf8');
+    const app = fs.readFileSync(path.resolve(__dirname, '../view/app.js'), 'utf8');
+    const wheel = fs.readFileSync(path.resolve(__dirname, '../view/wheel.js'), 'utf8');
+    assert.ok(!html.includes('onmousedown="setStudioPose'), 'Pose actions must not fire on both mouse-down and click');
+    assert.ok(!html.includes('onmousedown="setInventorySort'), 'Sort actions must not fire twice');
+    assert.ok(!app.includes("transferItemToActor(item, targetId, sourceId);\n            };\n            opt.onmousedown"), 'Transfer actions must have one handler');
+    assert.ok(wheel.includes('e.stopPropagation()'), 'Classic rename must not close its parent menu');
+});
+
+runTest('Regression 16: item removal and persistence preserve instance identity', () => {
+    const app = fs.readFileSync(path.resolve(__dirname, '../view/app.js'), 'utf8');
+    const interop = fs.readFileSync(path.resolve(__dirname, '../src/JSInterop.cpp'), 'utf8');
+    const manager = fs.readFileSync(path.resolve(__dirname, '../src/OutfitManager.cpp'), 'utf8');
+    const equipment = fs.readFileSync(path.resolve(__dirname, '../src/EquipmentManager.cpp'), 'utf8');
+    assert.ok(app.includes('uniqueID: item.uniqueID'), 'Remove payload must include the inventory instance UID');
+    assert.ok(interop.includes('customName') && interop.includes('uniqueID'), 'Backend removal must match item identity');
+    assert.ok(manager.includes('enchantmentMeta'), 'Enchantment FormIDs must be load-order safe');
+    assert.ok(manager.includes('wornLeft'), 'Left-hand equipped state must persist');
+    assert.ok(manager.includes('g_asyncSaveGeneration'), 'Older async snapshots must not overwrite newer saves');
+    assert.ok(equipment.includes('ExtraUniqueID is runtime/container identity'), 'Runtime unique IDs must not become permanent equip-state keys');
+    assert.ok(!equipment.includes('if (!xUID || xUID->uniqueID != target.uniqueID) return false;'), 'Stale unique IDs must not block unequip after a restart');
+});
+
+runTest('Regression 17: modal Escape handling and dynamic HTML are hardened', () => {
+    const app = fs.readFileSync(path.resolve(__dirname, '../view/app.js'), 'utf8');
+    assert.ok(app.includes("'color-picker-modal'"), 'Color modal must count as an open modal');
+    assert.ok(app.includes("'backups-modal'"), 'Backups modal must count as an open modal');
+    assert.ok(app.includes('escapeHtml'), 'Dynamic game-provided names must be escaped');
+});
+
+runTest('Regression 18: thumbnail queue is lossless and rendering avoids forced GPU flushes', () => {
+    const service = fs.readFileSync(path.resolve(__dirname, '../src/thumbnail/ItemThumbnailService.cpp'), 'utf8');
+    const renderer = fs.readFileSync(path.resolve(__dirname, '../src/thumbnail/ItemPreviewRenderer.cpp'), 'utf8');
+    const cache = fs.readFileSync(path.resolve(__dirname, '../src/thumbnail/ThumbnailDiskCache.cpp'), 'utf8');
+    const app = fs.readFileSync(path.resolve(__dirname, '../view/app.js'), 'utf8');
+
+    assert.ok(service.includes('m_scheduleWorkerThread'), 'Thumbnail pacing must happen off the game task queue');
+    assert.ok(service.includes('m_inFlightFormIDs'), 'In-flight thumbnails must remain deduplicated until save completes');
+    assert.ok(!service.includes('m_normalPriorityQueue.size() >= 128'), 'Normal queue must never silently discard requested thumbnails');
+    assert.ok(!renderer.includes('context->Flush();'), 'Readback must not force an extra full GPU flush');
+    assert.ok(renderer.includes('hasAlphaBlend'), 'Alpha blend and alpha test materials must be handled independently');
+    assert.ok(cache.includes('"_v2_%08X.png"'), 'Renderer changes must invalidate stale thumbnails');
+    assert.ok(app.includes('pendingThumbnailRequests.delete(allIds[i])'), 'Only the submitted thumbnail batch may leave the pending set');
+    assert.ok(app.includes('visibleIds.forEach(id => queueThumbnailRequest(id, false))'), 'Visible requests must use the deduplicating queue');
+    assert.ok(app.includes('thumbnailRequestTimes'), 'Frontend dedupe must expire unanswered requests');
+});
+
 console.log(`\n========================================`);
 console.log(`Test Results: ${passedTests} / ${totalTests} Passed`);
 console.log(`========================================`);

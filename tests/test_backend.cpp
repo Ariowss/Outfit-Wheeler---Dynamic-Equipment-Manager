@@ -215,9 +215,8 @@ struct TestWornEntry {
 static bool MatchesEntry(const TestWornEntry& entry, const TestOutfitItem& target) {
     if (entry.formID != target.formID) return false;
 
-    if (target.uniqueID != 0) {
-        if (entry.uniqueID == target.uniqueID) return true;
-    }
+    // Runtime unique IDs are preferred while selecting an instance, but they
+    // are not stable enough to reject the same gear after a game restart.
 
     if (!target.customName.empty()) {
         if (!entry.hasCustomName || entry.customName != target.customName) return false;
@@ -502,6 +501,13 @@ void TestItemDisambiguationMatching() {
 
     TestOutfitItem targetUnique{ 0x00012E82, 42, 0, "" };
     TEST_ASSERT(MatchesEntry(uniqueIdArmor, targetUnique) == true);
+    TestWornEntry regeneratedUniqueIdArmor{ 0x00012E82, 314, 0, "", false, false };
+    TEST_ASSERT(MatchesEntry(regeneratedUniqueIdArmor, targetUnique) == true);
+
+    TestOutfitItem targetUniqueEnchanted{ 0x00012E82, 42, 0x0003B211, "" };
+    TestWornEntry regeneratedUniqueEnchanted{ 0x00012E82, 314, 0x0003B211, "", false, true };
+    TEST_ASSERT(MatchesEntry(regeneratedUniqueEnchanted, targetUniqueEnchanted) == true);
+    TEST_ASSERT(MatchesEntry(regeneratedUniqueIdArmor, targetUniqueEnchanted) == false);
 }
 
 void TestPureApparelProtectionInvariant() {
@@ -792,20 +798,20 @@ static void TestThumbnailDiskCacheAndPngEncoding() {
     auto& cache = OutfitWheeler::Thumbnail::ThumbnailDiskCache::GetSingleton();
 
     std::string filename1 = cache.GenerateFileName("Skyrim.esm", 0x12E82);
-    TEST_ASSERT(filename1 == "Skyrim.esm_00012E82.png");
+    TEST_ASSERT(filename1 == "Skyrim.esm_v2_00012E82.png");
 
     std::string filename2 = cache.GenerateFileName("My Mod / Weapon:Pack.esp", 0x805);
-    TEST_ASSERT(filename2 == "My_Mod___Weapon_Pack.esp_00000805.png");
+    TEST_ASSERT(filename2 == "My_Mod___Weapon_Pack.esp_v2_00000805.png");
 
     std::string relPath = cache.GetRelativePath("ArmorPack.esl", 0xFE001801);
-    TEST_ASSERT(relPath == "thumbnails/ArmorPack.esl_FE001801.png");
+    TEST_ASSERT(relPath == "thumbnails/ArmorPack.esl_v2_FE001801.png");
 
     std::filesystem::path tempDir = std::filesystem::temp_directory_path() / "OutfitWheeler_ThumbnailTest";
     cache.SetBaseDirectory(tempDir);
     TEST_ASSERT(cache.GetBaseDirectory() == tempDir);
 
     auto fullPath = cache.GetThumbnailPath("Skyrim.esm", 0x12E82);
-    TEST_ASSERT(fullPath == tempDir / "Skyrim.esm_00012E82.png");
+    TEST_ASSERT(fullPath == tempDir / "Skyrim.esm_v2_00012E82.png");
 
     if (std::filesystem::exists(fullPath)) {
         std::filesystem::remove(fullPath);

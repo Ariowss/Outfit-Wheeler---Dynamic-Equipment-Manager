@@ -1282,8 +1282,10 @@ runTest('27. Backup Management, Restore Snapshots & Thumbnail Cache Clearing', (
     ];
     env.onBackupsListReceived(JSON.stringify(mockBackups));
     const container = env.document.getElementById('backups-list-container');
-    assert.ok(container.innerHTML.includes('OutfitWheeler_20261015_213000.json'));
-    assert.ok(container.innerHTML.includes('12.2 KB'));
+    assert.strictEqual(container.children.length, 2);
+    assert.strictEqual(container.children[0].children[0].children[0].textContent, 'OutfitWheeler_20261015_213000.json');
+    assert.strictEqual(container.children[0].children[0].children[1].textContent, '12.2 KB');
+    assert.strictEqual(typeof container.children[0].children[1].onclick, 'function');
 
     // 5. Restore Specific Backup Snapshot
     env.restoreSpecificBackup('Data/SKSE/Plugins/backups/OutfitWheeler_20261015_213000.json');
@@ -1392,12 +1394,12 @@ runTest('29. Version 3.0 Classic Inventory Reversion When Previews Disabled', ()
 
 runTest('30. Mod Explorer Expand All Throttling (No Game Freeze)', () => {
     env.activeInventorySource = 'MODEX';
-    env.modCatalogSummaries = [
+    env.window.onModCatalogSummaryReady([
         { modName: 'ModA.esp', count: 10 },
         { modName: 'ModB.esp', count: 20 },
         { modName: 'ModC.esp', count: 15 },
         { modName: 'ModD.esp', count: 30 }
-    ];
+    ]);
 
     let modRequests = [];
     env.window.RequestModCatalogItems = (param) => {
@@ -1405,8 +1407,8 @@ runTest('30. Mod Explorer Expand All Throttling (No Game Freeze)', () => {
     };
 
     // Render sections in collapsed state
-    env.renderInventoryList();
-    const sections = env.document.querySelectorAll('.mod-group-section');
+    const currentGrid = env.document.getElementById('inventory-items-grid');
+    const sections = Array.from(currentGrid.children);
     assert.ok(sections.length >= 4);
 
     // Call expandAllInventoryMods
@@ -1495,7 +1497,11 @@ runTest('32. Massive Mod Item Chunking & Expand All DOM Safety (Skyrim.esm 3,000
     const grid = env.document.getElementById('inventory-items-grid');
     assert.strictEqual(grid.children.length, 2);
 
-    // Deliver 3,000 items for Skyrim.esm
+    // Expand first: responses for collapsed/off-screen sections are cached but
+    // must not allocate thousands of hidden DOM nodes.
+    env.expandAllInventoryMods();
+
+    // Deliver 3,000 items for the now-visible Skyrim.esm section
     env.window.onModCatalogItemsReady({
         modName: 'Skyrim.esm',
         items: massiveItems
@@ -1514,9 +1520,68 @@ runTest('32. Massive Mod Item Chunking & Expand All DOM Safety (Skyrim.esm 3,000
     moreBtn.onclick({ stopPropagation: () => {} });
     assert.strictEqual(skyrimGrid.children.length, 97, 'Expected 96 items + 1 Show more button after expansion');
 
-    // Expand All with massive cached mod
-    env.expandAllInventoryMods();
+    // Expand All remains stable with the massive cached mod
     assert.strictEqual(skyrimSec.classList.contains('collapsed'), false);
+});
+
+runTest('33. Expand All reserves stable space and scroll does not discard thumbnail work', () => {
+    const appSource = fs.readFileSync(path.join(__dirname, '../view/app.js'), 'utf8');
+    const cssSource = fs.readFileSync(path.join(__dirname, '../view/style.css'), 'utf8');
+    const scrollHandler = appSource.slice(appSource.indexOf('function setupInventoryScrollChunking'), appSource.indexOf('function renderInventoryList'));
+
+    assert.ok(appSource.includes('function virtualizeFarModSections()'), 'Far mod sections must be virtualized');
+    assert.ok(appSource.includes('reserveModGridSpace'), 'Unpopulated sections need a stable placeholder height');
+    assert.ok(appSource.includes("'onscrollend' in scrollable"), 'Native scrollend should still be used when available');
+    assert.ok(scrollHandler.includes('scrollStopTimer = setTimeout(finishInventoryScroll, 140)'), 'A fallback must always end scrolling in embedded Chromium');
+    assert.strictEqual(scrollHandler.includes('pendingThumbnailRequests.clear()'), false, 'Scrolling must not throw away queued thumbnail requests');
+    assert.strictEqual(cssSource.includes('content-visibility: auto'), false, 'False intrinsic section heights must not destabilize scrollbar geometry');
+    assert.ok(cssSource.includes('contain: layout style'), 'Sections should retain bounded layout without fake intrinsic heights');
+    assert.ok(cssSource.includes('.panel-inventory.v3-classic-mode .mod-group-section.collapsed .mod-items-grid'), 'Classic mode must keep collapsed contents out of layout');
+});
+
+runTest('34. Fast scrollbar drag keeps layout work bounded and thumbnail requests recover', () => {
+    const appSource = fs.readFileSync(path.join(__dirname, '../view/app.js'), 'utf8');
+    const virtualizer = appSource.slice(appSource.indexOf('function virtualizeFarModSections'), appSource.indexOf('function updateUiForPreviewsSetting'));
+    const observer = appSource.slice(appSource.indexOf('let modSectionObserver'), appSource.indexOf('function updateVisibleThumbnailsPriority'));
+
+    assert.ok(virtualizer.includes('Array.from(populatedModSections)'), 'Eviction should inspect rendered sections only');
+    assert.strictEqual(virtualizer.includes("document.querySelectorAll('.mod-group-section')"), false, 'Eviction must not force geometry for every plugin');
+    assert.ok(observer.includes('inventoryNearModSections.add(entry.target)'), 'Intersection state must update even during active scrolling');
+    assert.ok(appSource.includes('(Date.now() - lastRequestAt) < 8000'), 'Unanswered thumbnail requests need a retry lease');
+    assert.ok(appSource.includes('thumbnailRequestTimes.delete(rawIdNum)'), 'Successful thumbnails must release their request lease');
+    assert.strictEqual(appSource.includes('if (visibleIds.length >= 6) break;'), false, 'Previously requested cards must not starve later visible thumbnails');
+    assert.ok(appSource.includes('scheduleVisibleThumbnailScan(220)'), 'Each thumbnail batch must continue scanning the visible cards');
+    assert.ok(appSource.includes("safeClosest(hit, '.mod-group-section')"), 'Fast jumps must resolve the sections currently under the viewport');
+    assert.ok(appSource.includes('if (!visibleRawIds.has(id)) pendingThumbnailRequests.delete(id)'), 'Offscreen cards must leave the pending thumbnail queue');
+    assert.ok(appSource.includes('if (populatedModSections.size > 10)'), 'Long scrolls must keep the populated DOM bounded');
+
+    // Execute the real virtualizer with a 500-plugin document. Only the eight
+    // populated sections are allowed to cause layout reads after a fast jump.
+    env.inventoryGroupByMod = true;
+    env.isInventoryScrolling = false;
+    env.isMouseLeftDown = false;
+    env.inspectedItemObject = {};
+    let emptySectionGeometryReads = 0;
+    for (let i = 0; i < 500; i++) {
+        const sec = env.document.createElement('section');
+        sec.classList.add('mod-group-section');
+        sec.isConnected = true;
+        sec.setAttribute('data-mod-name', `PerfMod${i}.esp`);
+        sec.setAttribute('data-item-count', '48');
+        sec.getBoundingClientRect = () => {
+            if (i >= 8) emptySectionGeometryReads++;
+            return { top: 10000 + i * 1800, bottom: 11700 + i * 1800, height: 1700 };
+        };
+        const grid = env.document.createElement('div');
+        grid.classList.add('mod-items-grid');
+        grid.getBoundingClientRect = () => ({ height: 1700 });
+        sec.appendChild(grid);
+        if (i < 8) {
+            env.renderModItemsIntoGrid(grid, [{ rawID: 900000 + i, id: `0x${(900000 + i).toString(16)}`, name: `Perf Item ${i}`, type: 'Cuirass' }], 'MODEX');
+        }
+    }
+    env.virtualizeFarModSections();
+    assert.strictEqual(emptySectionGeometryReads, 0, 'Empty plugin placeholders must never be measured during eviction');
 });
 
 console.log(`\n========================================`);
