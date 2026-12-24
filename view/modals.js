@@ -102,7 +102,7 @@ function showSaveToast(text) {
 }
 
 function hideAllModals(keepSettingsOpen) {
-    ['rename-modal', 'context-modal', 'color-picker-modal'].forEach(id => {
+    ['rename-modal', 'context-modal', 'color-picker-modal', 'backups-modal'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
     });
@@ -303,7 +303,8 @@ var GEM_PRESETS = [
 var currentThemeHex = safeGetStorage('outfit_wheeler_theme_hex', '#38bdf8') || '#38bdf8';
 var currentBgHex = safeGetStorage('outfit_wheeler_theme_bg', '#070a0f') || '#070a0f';
 var currentTextHex = safeGetStorage('outfit_wheeler_theme_text', '#f8fafc') || '#f8fafc';
-var currentThemeDepth = parseFloat(safeGetStorage('outfit_wheeler_theme_depth', '0.60')) || 0.60;
+var _parsedThemeDepth = parseFloat(safeGetStorage('outfit_wheeler_theme_depth', '0.60'));
+var currentThemeDepth = isNaN(_parsedThemeDepth) ? 0.60 : _parsedThemeDepth;
 var currentPresetId = safeGetStorage('outfit_wheeler_theme_preset', 'sapphire') || 'sapphire';
 
 function hexToRgb(hex) {
@@ -553,13 +554,17 @@ function setupSpectrumEvents() {
 
     function handlePick(e) {
         var rect = wrapper.getBoundingClientRect();
+        var scale = (typeof getUiScale === 'function') ? getUiScale() : 1.0;
+        if (!scale || scale <= 0) scale = 1.0;
         var clientX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
         var clientY = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
-        
-        var x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-        var y = Math.max(0, Math.min(rect.height, clientY - rect.top));
-        
-        pickColorAtCoords(x, y, rect.width, rect.height);
+
+        var cssW = rect.width / scale;
+        var cssH = rect.height / scale;
+        var x = Math.max(0, Math.min(cssW, (clientX - rect.left) / scale));
+        var y = Math.max(0, Math.min(cssH, (clientY - rect.top) / scale));
+
+        pickColorAtCoords(x, y, cssW, cssH);
     }
 
     wrapper.addEventListener('mousedown', function(e) {
@@ -866,7 +871,9 @@ function hideColorPickerModal() {
     var modal = document.getElementById('color-picker-modal');
     if (modal) modal.style.display = 'none';
     colorPickerTarget = null;
-    setTyping(false);
+    var panelSettings = document.getElementById('panel-settings');
+    var isSettingsOpen = panelSettings && (panelSettings.style.display === 'flex' || panelSettings.style.display === 'block');
+    if (!isSettingsOpen) setTyping(false);
 }
 
 var THEME_BG_SWATCHES = [
@@ -1083,7 +1090,8 @@ function openSettingsModal(e) {
     tempPlayMod = (currentWheelData && currentWheelData.playModifierKey !== undefined && currentWheelData.playModifierKey !== null) ? (parseInt(currentWheelData.playModifierKey, 10) || 0) : (!isNaN(storedPlayMod) ? storedPlayMod : 0);
 
     tempGamepadPlayKey = (currentWheelData && currentWheelData.gamepadPlayKey !== undefined && currentWheelData.gamepadPlayKey !== null) ? (parseInt(currentWheelData.gamepadPlayKey, 10) || 0x0008) : (!isNaN(storedGpKey) ? storedGpKey : 0x0008);
-    tempGamepadPlayMod = (currentWheelData && currentWheelData.gamepadPlayModifier !== undefined && currentWheelData.gamepadPlayModifier !== null) ? (parseInt(currentWheelData.gamepadPlayModifier, 10) || 0x0100) : (!isNaN(storedGpMod) ? storedGpMod : 0x0100);
+    const parsedGpMod = (currentWheelData && currentWheelData.gamepadPlayModifier !== undefined && currentWheelData.gamepadPlayModifier !== null) ? parseInt(currentWheelData.gamepadPlayModifier, 10) : NaN;
+    tempGamepadPlayMod = !isNaN(parsedGpMod) ? parsedGpMod : (!isNaN(storedGpMod) ? storedGpMod : 0x0100);
 
     const editBtn = document.getElementById('btn-edit-key');
     const playBtn = document.getElementById('btn-play-key');
@@ -1227,6 +1235,7 @@ function openContextModal(e) {
         });
     }
 
+    tempStars = -1;
     setStarRating(currentRating);
 
     const modal = document.getElementById('context-modal');

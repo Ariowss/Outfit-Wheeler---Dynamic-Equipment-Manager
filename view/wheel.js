@@ -403,6 +403,10 @@ function updateWheelUI() {
                 e.preventDefault();
                 e.stopPropagation();
             }
+            const menu = document.getElementById('slot-context-menu');
+            if (menu && menu.style.display === 'flex' && selectedSlotIndex === realSlotIndex) {
+                return;
+            }
             selectedSlotIndex = realSlotIndex;
             if (typeof showSlotContextMenu === 'function') {
                 showSlotContextMenu(e ? e.clientX : 0, e ? e.clientY : 0, realSlotIndex);
@@ -432,6 +436,7 @@ function updateWheelUI() {
         labelEl.setAttribute("data-slot-index", realSlotIndex);
 
         labelEl.onclick = (e) => {
+            if (e) e.stopPropagation();
             if (e && e.button === 0) {
                 if (isEditModeActive()) {
                     if (typeof isClassicEditMode === 'function' && isClassicEditMode()) {
@@ -459,6 +464,10 @@ function updateWheelUI() {
             if (e) {
                 e.preventDefault();
                 e.stopPropagation();
+            }
+            const menu = document.getElementById('slot-context-menu');
+            if (menu && menu.style.display === 'flex' && selectedSlotIndex === realSlotIndex) {
+                return;
             }
             selectedSlotIndex = realSlotIndex;
             if (typeof showSlotContextMenu === 'function') {
