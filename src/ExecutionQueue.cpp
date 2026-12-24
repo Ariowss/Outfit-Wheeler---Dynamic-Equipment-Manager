@@ -125,15 +125,12 @@ static void ReapplyCurrentManagedOutfits() {
     // the cell event, and some follower frameworks temporarily clear the
     // teammate flag while rebuilding their outfit.
     for (RE::FormID actorID : manager->GetManagedActorIDs()) {
-        RE::Actor* actor = nullptr;
-        if (actorID == 0x00000007 || actorID == 0x00000014) {
-            actor = player;
-            actorID = 0x00000007;
-        } else {
-            auto* form = RE::TESForm::LookupByID(actorID);
-            actor = form ? form->As<RE::Actor>() : nullptr;
+        if (actorID == 0x00000007 || actorID == 0x00000014 || actorID == 0) {
+            continue;
         }
-        if (!actor || actor->IsDead() || !actor->Is3DLoaded() || !IsHumanoidNPC(actor)) continue;
+        auto* form = RE::TESForm::LookupByID(actorID);
+        RE::Actor* actor = form ? form->As<RE::Actor>() : nullptr;
+        if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() || !IsHumanoidNPC(actor)) continue;
 
         const std::string currentID = manager->GetCurrentOutfitID(actorID);
         if (currentID.empty()) continue;
@@ -303,7 +300,7 @@ ContextFlags ExecutionQueue::ResolveLocationContext(RE::BGSLocation* location, R
                 }
                 if (owner->Is(RE::FormType::Faction)) {
                     uint32_t fID = owner->GetFormID();
-                    if (fID == 0x00013702 || fID == 0x000A2C9D) {
+                    if (fID == 0x00000DB1 || fID == 0x000F2073) {
                         return ContextFlags::PlayerHome;
                     }
                 }
@@ -485,41 +482,58 @@ RE::BSEventNotifyControl ExecutionQueue::ProcessEvent(const RE::MenuOpenCloseEve
             auto manager = AdaptiveWardrobeManager::GetSingleton();
             auto wardrobe = manager->GetWardrobe(0x00000007);
             auto worn = GetEquippedInventoryEntries(player);
+            std::string currentActiveID = manager->GetCurrentOutfitID(0x00000007);
             std::string matchedID = "";
+            bool currentStillWorn = false;
             for (const auto& outfit : wardrobe) {
                 if (outfit.items.empty() && outfit.itemIDs.empty()) continue;
                 size_t matchCount = 0;
+                size_t validTargets = 0;
+                std::vector<bool> consumed(worn.size(), false);
                 if (!outfit.items.empty()) {
                     for (const auto& itm : outfit.items) {
-                        for (const auto& w : worn) {
-                            if (MatchesWornEntry(w, itm)) {
+                        if (itm.formID == 0) continue;
+                        validTargets++;
+                        for (size_t wi = 0; wi < worn.size(); ++wi) {
+                            if (!consumed[wi] && MatchesWornEntry(worn[wi], itm)) {
+                                consumed[wi] = true;
                                 matchCount++;
                                 break;
                             }
                         }
                     }
-                    if (matchCount == outfit.items.size() && matchCount == worn.size()) {
-                        matchedID = outfit.id;
-                        break;
+                    if (validTargets > 0 && matchCount == validTargets) {
+                        if (outfit.id == currentActiveID) currentStillWorn = true;
+                        if (matchCount == worn.size() && matchedID.empty()) {
+                            matchedID = outfit.id;
+                        }
                     }
                 } else {
-                    std::unordered_set<RE::FormID> wornSet;
-                    for (const auto& w : worn) {
-                        if (w.object) wornSet.insert(w.object->GetFormID());
-                    }
                     for (auto fID : outfit.itemIDs) {
-                        if (wornSet.find(fID) != wornSet.end()) matchCount++;
+                        if (fID == 0) continue;
+                        validTargets++;
+                        for (size_t wi = 0; wi < worn.size(); ++wi) {
+                            if (!consumed[wi] && worn[wi].object && worn[wi].object->GetFormID() == fID) {
+                                consumed[wi] = true;
+                                matchCount++;
+                                break;
+                            }
+                        }
                     }
-                    if (matchCount == outfit.itemIDs.size() && matchCount == wornSet.size()) {
-                        matchedID = outfit.id;
-                        break;
+                    if (validTargets > 0 && matchCount == validTargets) {
+                        if (outfit.id == currentActiveID) currentStillWorn = true;
+                        if (matchCount == worn.size() && matchedID.empty()) {
+                            matchedID = outfit.id;
+                        }
                     }
                 }
             }
             ContextFlags curCtx = GatherCurrentContext();
             if (!matchedID.empty()) {
-                manager->RecordOutfitEquipped(0x00000007, matchedID, 0);
-            } else {
+                if (matchedID != currentActiveID) {
+                    manager->RecordOutfitEquipped(0x00000007, matchedID, 0);
+                }
+            } else if (!currentStillWorn) {
                 manager->SetManualOverride(0x00000007, curCtx);
             }
         }
@@ -749,8 +763,12 @@ void ExecutionQueue::EvaluateAndQueueChange(bool isEmergency) {
         }
 
         RE::ActorHandle aHandle = actor->GetHandle();
+        const uint64_t expectedSession = g_gameSessionGeneration.load(std::memory_order_acquire);
 
-        SKSE::GetTaskInterface()->AddTask([manager, actorID, aHandle, targetID, targetName, targetItems, isAddon]() {
+        SKSE::GetTaskInterface()->AddTask([manager, actorID, aHandle, targetID, targetName, targetItems, isAddon, expectedSession]() {
+            if (g_gameSessionGeneration.load(std::memory_order_acquire) != expectedSession) {
+                return;
+            }
             auto targetActorPtr = aHandle.get();
             auto equipManager = RE::ActorEquipManager::GetSingleton();
             if (!targetActorPtr || !equipManager || !targetActorPtr->Is3DLoaded() || targetActorPtr->IsDead()) {

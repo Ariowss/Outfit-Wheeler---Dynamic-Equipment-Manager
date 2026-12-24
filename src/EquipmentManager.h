@@ -25,8 +25,9 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
 void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<RE::FormID>& targetItemIDs);
 void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equipManager, const std::vector<OutfitItem>& targetItems);
 
-void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs = nullptr);
+void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs = nullptr, bool a_force = false);
 void SanitizeWardrobeContainer();
+void RestoreSuppressedDefaultOutfits();
 
 void SaveOutfitToSlotImpl(size_t wheelIdx, size_t slotIdx);
 void EquipSlotImpl(size_t wheelIdx, size_t slotIdx);

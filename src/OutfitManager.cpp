@@ -167,6 +167,7 @@ void SyncWheelOutfitsToAdaptiveWardrobe() {
     auto manager = AdaptiveWardrobeManager::GetSingleton();
     if (!manager) return;
 
+    std::lock_guard<std::recursive_mutex> lock(g_dataMutex);
     for (const auto& [actorID, profile] : g_manager.actorProfiles) {
         std::vector<AdaptiveOutfit> adaptiveList;
         size_t wIdx = 0;
@@ -312,6 +313,7 @@ static RE::FormID DeserializeFormID(const json& jItem) {
                     if (form) return fullID;
                 }
             }
+            return 0;
         }
 
         if (jItem.contains("rawID")) {
@@ -2061,11 +2063,13 @@ std::string GetWheelJsonInternal(bool isEditMode) {
 
                 if (!targetItems.empty()) {
                     size_t validCount = 0;
+                    std::vector<bool> consumed(equippedEntries.size(), false);
                     for (const auto& itm : targetItems) {
                         if (itm.formID == 0) continue;
                         validCount++;
-                        for (const auto& entry : equippedEntries) {
-                            if (MatchesWornEntry(entry, itm)) {
+                        for (size_t ei = 0; ei < equippedEntries.size(); ++ei) {
+                            if (!consumed[ei] && MatchesWornEntry(equippedEntries[ei], itm)) {
+                                consumed[ei] = true;
                                 matches++;
                                 break;
                             }
@@ -2075,11 +2079,13 @@ std::string GetWheelJsonInternal(bool isEditMode) {
                         (isAddon || equippedEntries.size() == validCount));
                 } else {
                     size_t validCount = 0;
+                    std::vector<bool> consumed(equippedEntries.size(), false);
                     for (RE::FormID fID : slot.outfit->itemIDs) {
                         if (fID == 0) continue;
                         validCount++;
-                        for (const auto& entry : equippedEntries) {
-                            if (entry.object && entry.object->GetFormID() == fID) {
+                        for (size_t ei = 0; ei < equippedEntries.size(); ++ei) {
+                            if (!consumed[ei] && equippedEntries[ei].object && equippedEntries[ei].object->GetFormID() == fID) {
+                                consumed[ei] = true;
                                 matches++;
                                 break;
                             }
@@ -2171,34 +2177,51 @@ void OutfitManager::SortOutfitsAlphabetically() {
     auto& profile = GetActiveProfile();
     if (profile.wheels.empty()) return;
 
-    std::vector<Outfit> allOutfits;
-    for (auto& wheel : profile.wheels) {
-        for (auto& slot : wheel.slots) {
-            if (slot.outfit.has_value()) {
-                allOutfits.push_back(*slot.outfit);
+    RE::FormID canonicalID = (activeTargetActorID == 0x00000014 || activeTargetActorID == 0) ? 0x00000007 : activeTargetActorID;
+    auto* adaptive = AdaptiveWardrobeManager::GetSingleton();
+    std::string activeID = adaptive ? adaptive->GetCurrentOutfitID(canonicalID) : "";
+
+    struct IndexedOutfit {
+        Outfit outfit;
+        std::string oldID;
+    };
+
+    std::vector<IndexedOutfit> allOutfits;
+    for (size_t wi = 0; wi < profile.wheels.size(); ++wi) {
+        for (size_t si = 0; si < profile.wheels[wi].slots.size(); ++si) {
+            if (profile.wheels[wi].slots[si].outfit.has_value()) {
+                allOutfits.push_back({ *profile.wheels[wi].slots[si].outfit, std::to_string(wi) + "_" + std::to_string(si) });
             }
         }
     }
 
     if (allOutfits.empty()) return;
 
-    std::sort(allOutfits.begin(), allOutfits.end(), [](const Outfit& a, const Outfit& b) {
-        std::string nameA = a.name;
-        std::string nameB = b.name;
+    std::sort(allOutfits.begin(), allOutfits.end(), [](const IndexedOutfit& a, const IndexedOutfit& b) {
+        std::string nameA = a.outfit.name;
+        std::string nameB = b.outfit.name;
         std::transform(nameA.begin(), nameA.end(), nameA.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         std::transform(nameB.begin(), nameB.end(), nameB.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return nameA < nameB;
     });
 
+    std::string remappedActiveID;
     size_t outfitIdx = 0;
-    for (auto& wheel : profile.wheels) {
-        for (auto& slot : wheel.slots) {
+    for (size_t wi = 0; wi < profile.wheels.size(); ++wi) {
+        for (size_t si = 0; si < profile.wheels[wi].slots.size(); ++si) {
             if (outfitIdx < allOutfits.size()) {
-                slot.outfit = allOutfits[outfitIdx++];
+                if (!activeID.empty() && allOutfits[outfitIdx].oldID == activeID) {
+                    remappedActiveID = std::to_string(wi) + "_" + std::to_string(si);
+                }
+                profile.wheels[wi].slots[si].outfit = std::move(allOutfits[outfitIdx++].outfit);
             } else {
-                slot.outfit = std::nullopt;
+                profile.wheels[wi].slots[si].outfit = std::nullopt;
             }
         }
+    }
+
+    if (adaptive) {
+        adaptive->SetCurrentOutfitID(canonicalID, remappedActiveID);
     }
 
     SaveDataInternal();

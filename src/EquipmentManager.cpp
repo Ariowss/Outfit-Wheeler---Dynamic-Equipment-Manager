@@ -29,6 +29,54 @@
 
 static std::atomic<uint64_t> g_lastEquipTimestamp{ 0 };
 
+struct SavedNPCDefaultOutfits {
+    RE::BGSOutfit* defaultOutfit{ nullptr };
+    RE::BGSOutfit* sleepOutfit{ nullptr };
+};
+static std::mutex g_suppressedOutfitsMutex;
+static std::unordered_map<RE::FormID, SavedNPCDefaultOutfits> g_suppressedDefaultOutfits;
+
+static void SuppressUniqueNPCDefaultOutfit(RE::Actor* a_actor) {
+    if (!a_actor || a_actor->IsPlayerRef()) return;
+    auto* base = a_actor->GetActorBase();
+    if (!base || !base->IsUnique()) return;
+
+    std::lock_guard<std::mutex> lock(g_suppressedOutfitsMutex);
+    RE::FormID baseID = base->GetFormID();
+    if (!g_suppressedDefaultOutfits.contains(baseID) && (base->defaultOutfit || base->sleepOutfit)) {
+        g_suppressedDefaultOutfits[baseID] = { base->defaultOutfit, base->sleepOutfit };
+    }
+    base->defaultOutfit = nullptr;
+    base->sleepOutfit = nullptr;
+}
+
+static void RestoreUniqueNPCDefaultOutfit(RE::Actor* a_actor) {
+    if (!a_actor || a_actor->IsPlayerRef()) return;
+    auto* base = a_actor->GetActorBase();
+    if (!base) return;
+
+    std::lock_guard<std::mutex> lock(g_suppressedOutfitsMutex);
+    auto it = g_suppressedDefaultOutfits.find(base->GetFormID());
+    if (it != g_suppressedDefaultOutfits.end()) {
+        base->defaultOutfit = it->second.defaultOutfit;
+        base->sleepOutfit = it->second.sleepOutfit;
+        g_suppressedDefaultOutfits.erase(it);
+    }
+}
+
+void RestoreSuppressedDefaultOutfits() {
+    std::lock_guard<std::mutex> lock(g_suppressedOutfitsMutex);
+    for (const auto& [baseID, saved] : g_suppressedDefaultOutfits) {
+        auto* form = RE::TESForm::LookupByID(baseID);
+        auto* base = form ? form->As<RE::TESNPC>() : nullptr;
+        if (base) {
+            base->defaultOutfit = saved.defaultOutfit;
+            base->sleepOutfit = saved.sleepOutfit;
+        }
+    }
+    g_suppressedDefaultOutfits.clear();
+}
+
 bool IsPureApparel(RE::TESForm* a_form) noexcept {
     if (!a_form) return false;
     if (a_form->GetFormType() != RE::FormType::Armor) {
@@ -36,6 +84,7 @@ bool IsPureApparel(RE::TESForm* a_form) noexcept {
     }
     auto* armor = a_form->As<RE::TESObjectARMO>();
     if (!armor) return false;
+    if (armor->HasPartOf(RE::BIPED_MODEL::BipedObjectSlot::kShield)) return false;
 
     if (!armor->GetPlayable()) return false;
     if ((armor->formFlags & 0x00000004) != 0) return false;
@@ -492,7 +541,8 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
                 continue;
             }
         } else {
-            if (candEnchID != 0) {
+            auto* xEnch = xList->GetByType<RE::ExtraEnchantment>();
+            if (xEnch && xEnch->enchantment && xEnch->enchantment->GetFormID() != 0) {
                 continue;
             }
         }
@@ -510,6 +560,8 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
         if (!target.customName.empty()) {
             if (candCustom == target.customName) {
                 score += 10000;
+            } else if (candCustom.empty()) {
+                score += 100;
             } else {
                 continue;
             }
@@ -534,8 +586,8 @@ RE::ExtraDataList* FindBestMatchingExtraList(RE::InventoryEntryData* entryData, 
     if (!bestCandidate && target.enchantmentID == 0 && target.uniqueID == 0 && target.customName.empty()) {
         for (auto* xList : candLists) {
             if (xList && !xList->HasType(RE::ExtraDataType::kWorn) && !xList->HasType(RE::ExtraDataType::kWornLeft)) {
-                auto* candEnch = GetTrueItemEnchantment(xList, boundObj);
-                if (!candEnch) {
+                auto* xEnch = xList->GetByType<RE::ExtraEnchantment>();
+                if (!xEnch || !xEnch->enchantment || xEnch->enchantment->GetFormID() == 0) {
                     return xList;
                 }
             }
@@ -591,8 +643,8 @@ static void SafeUnequipObject(RE::ActorEquipManager* a_equipManager, RE::Actor* 
     }
 }
 
-void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs) {
-    if (!g_autoStashEnabled) return;
+void AutoStashInactiveSlotItems(RE::Actor* a_actor, const std::unordered_set<RE::FormID>* a_knownWornIDs, bool a_force) {
+    if (!a_force && !g_autoStashEnabled) return;
     auto* targetActor = a_actor ? a_actor : ResolveActiveTargetActor();
     if (!targetActor || !targetActor->Is3DLoaded() || targetActor->IsDead()) return;
 
@@ -681,6 +733,7 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
         if (base && npcKw && !base->HasKeyword(npcKw) && !targetActor->HasKeyword(npcKw)) {
             return;
         }
+        SuppressUniqueNPCDefaultOutfit(targetActor);
     }
 
     auto* wardrobe = GetWardrobeContainer();
@@ -720,12 +773,14 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
         }
     }
 
+    std::vector<bool> targetAlreadyWorn(targetList.size(), false);
     for (const auto& entry : currentlyWornEntries) {
         if (!entry.object || !IsPureApparel(entry.object)) continue;
 
         bool shouldKeep = false;
-        for (const auto& targetItem : targetList) {
-            if (MatchesWornEntry(entry, targetItem)) {
+        for (size_t ti = 0; ti < targetList.size(); ++ti) {
+            if (!targetAlreadyWorn[ti] && MatchesWornEntry(entry, targetList[ti])) {
+                targetAlreadyWorn[ti] = true;
                 shouldKeep = true;
                 break;
             }
@@ -740,19 +795,41 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
     }
 
     if (wardrobe) {
+        auto targetInv = targetActor->GetInventory();
         auto wardrobeInv = wardrobe->GetInventory();
-        for (const auto& itm : targetList) {
+        std::unordered_set<RE::TESBoundObject*> mutatedWardrobe;
+        for (size_t ti = 0; ti < targetList.size(); ++ti) {
+            if (targetAlreadyWorn[ti]) continue;
+            const auto& itm = targetList[ti];
             auto* form = RE::TESForm::LookupByID(itm.formID);
             if (!form || !IsPureApparel(form)) continue;
             auto* boundObj = form->As<RE::TESBoundObject>();
             if (!boundObj) continue;
 
+            auto targetIt = targetInv.find(boundObj);
+            bool targetHasDesired = targetIt != targetInv.end() && targetIt->second.first > 0;
+            if (targetHasDesired && RequiresSpecificExtraList(itm, boundObj)) {
+                targetHasDesired = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
+            }
+            if (targetHasDesired) continue;
+
+            if (mutatedWardrobe.contains(boundObj)) {
+                wardrobeInv = wardrobe->GetInventory();
+            }
             auto it = wardrobeInv.find(boundObj);
             if (it != wardrobeInv.end() && it->second.first > 0) {
                 RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), itm, boundObj);
-                if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
+                if (!xList && RequiresSpecificExtraList(itm, boundObj)) {
+                    if (itm.enchantmentID != 0) {
+                        auto* baseEnch = GetTrueItemEnchantment(nullptr, boundObj);
+                        if (!baseEnch || baseEnch->GetFormID() != itm.enchantmentID) {
+                            continue;
+                        }
+                    }
+                }
                 SafeRemoveItem(wardrobe, boundObj, 1, xList, targetActor);
                 it->second.first--;
+                mutatedWardrobe.insert(boundObj);
             }
         }
     }
@@ -760,7 +837,10 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
     if (targetActor != player && player) {
         auto playerInv = player->GetInventory();
         auto targetInv = targetActor->GetInventory();
-        for (const auto& itm : targetList) {
+        std::unordered_set<RE::TESBoundObject*> mutatedPlayer;
+        for (size_t ti = 0; ti < targetList.size(); ++ti) {
+            if (targetAlreadyWorn[ti]) continue;
+            const auto& itm = targetList[ti];
             auto* form = RE::TESForm::LookupByID(itm.formID);
             if (!form || !IsPureApparel(form)) continue;
             auto* boundObj = form->As<RE::TESBoundObject>();
@@ -772,19 +852,25 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
                 targetHasDesiredItem = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
             }
             if (!targetHasDesiredItem) {
+                if (mutatedPlayer.contains(boundObj)) {
+                    playerInv = player->GetInventory();
+                }
                 auto playerIt = playerInv.find(boundObj);
                 if (playerIt != playerInv.end() && playerIt->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(playerIt->second.second.get(), itm, boundObj);
                     if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
                     SafeRemoveItem(player, boundObj, 1, xList, targetActor);
                     playerIt->second.first--;
+                    mutatedPlayer.insert(boundObj);
                 }
             }
         }
     }
 
     auto freshInventory = targetActor->GetInventory();
-    for (const auto& itm : targetList) {
+    for (size_t ti = 0; ti < targetList.size(); ++ti) {
+        if (targetAlreadyWorn[ti]) continue;
+        const auto& itm = targetList[ti];
         auto* form = RE::TESForm::LookupByID(itm.formID);
         if (!form || !IsPureApparel(form)) continue;
 
@@ -803,7 +889,7 @@ void PerformOutfitSwap(RE::Actor* targetActor, RE::ActorEquipManager* equipManag
             }
             const RE::BGSEquipSlot* targetSlot = nullptr;
             if (itm.isWornLeft) {
-                targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F44); // LeftHand
+                targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F43);
             }
             SafeEquipObject(equipManager, targetActor, boundObj, targetExtra, targetSlot);
         }
@@ -843,21 +929,53 @@ void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equ
     auto* wardrobe = GetWardrobeContainer();
     auto* player = RE::PlayerCharacter::GetSingleton();
     auto currentlyWornEntries = GetEquippedInventoryEntries(targetActor);
+    std::vector<bool> targetAlreadyWorn(targetItems.size(), false);
+    for (const auto& entry : currentlyWornEntries) {
+        if (!entry.object || !IsPureApparel(entry.object)) continue;
+        for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+            if (!targetAlreadyWorn[ti] && MatchesWornEntry(entry, targetItems[ti])) {
+                targetAlreadyWorn[ti] = true;
+                break;
+            }
+        }
+    }
 
     if (wardrobe) {
+        auto targetInv = targetActor->GetInventory();
         auto wardrobeInv = wardrobe->GetInventory();
-        for (const auto& itm : targetItems) {
+        std::unordered_set<RE::TESBoundObject*> mutatedWardrobe;
+        for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+            if (targetAlreadyWorn[ti]) continue;
+            const auto& itm = targetItems[ti];
             auto* form = RE::TESForm::LookupByID(itm.formID);
             if (!form || !IsPureApparel(form)) continue;
             auto* boundObj = form->As<RE::TESBoundObject>();
             if (!boundObj) continue;
 
+            auto targetIt = targetInv.find(boundObj);
+            bool targetHasDesired = targetIt != targetInv.end() && targetIt->second.first > 0;
+            if (targetHasDesired && RequiresSpecificExtraList(itm, boundObj)) {
+                targetHasDesired = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
+            }
+            if (targetHasDesired) continue;
+
+            if (mutatedWardrobe.contains(boundObj)) {
+                wardrobeInv = wardrobe->GetInventory();
+            }
             auto it = wardrobeInv.find(boundObj);
             if (it != wardrobeInv.end() && it->second.first > 0) {
                 RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), itm, boundObj);
-                if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
+                if (!xList && RequiresSpecificExtraList(itm, boundObj)) {
+                    if (itm.enchantmentID != 0) {
+                        auto* baseEnch = GetTrueItemEnchantment(nullptr, boundObj);
+                        if (!baseEnch || baseEnch->GetFormID() != itm.enchantmentID) {
+                            continue;
+                        }
+                    }
+                }
                 SafeRemoveItem(wardrobe, boundObj, 1, xList, targetActor);
                 it->second.first--;
+                mutatedWardrobe.insert(boundObj);
             }
         }
     }
@@ -865,7 +983,10 @@ void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equ
     if (targetActor != player && player) {
         auto playerInv = player->GetInventory();
         auto targetInv = targetActor->GetInventory();
-        for (const auto& itm : targetItems) {
+        std::unordered_set<RE::TESBoundObject*> mutatedPlayer;
+        for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+            if (targetAlreadyWorn[ti]) continue;
+            const auto& itm = targetItems[ti];
             auto* form = RE::TESForm::LookupByID(itm.formID);
             if (!form || !IsPureApparel(form)) continue;
             auto* boundObj = form->As<RE::TESBoundObject>();
@@ -877,19 +998,25 @@ void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equ
                 targetHasDesired = FindBestMatchingExtraList(targetIt->second.second.get(), itm, boundObj) != nullptr;
             }
             if (!targetHasDesired) {
+                if (mutatedPlayer.contains(boundObj)) {
+                    playerInv = player->GetInventory();
+                }
                 auto playerIt = playerInv.find(boundObj);
                 if (playerIt != playerInv.end() && playerIt->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(playerIt->second.second.get(), itm, boundObj);
                     if (!xList && RequiresSpecificExtraList(itm, boundObj)) continue;
                     SafeRemoveItem(player, boundObj, 1, xList, targetActor);
                     playerIt->second.first--;
+                    mutatedPlayer.insert(boundObj);
                 }
             }
         }
     }
 
     auto freshInventory = targetActor->GetInventory();
-    for (const auto& itm : targetItems) {
+    for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+        if (targetAlreadyWorn[ti]) continue;
+        const auto& itm = targetItems[ti];
         auto* form = RE::TESForm::LookupByID(itm.formID);
         if (!form || !IsPureApparel(form)) continue;
 
@@ -908,7 +1035,7 @@ void PerformAddonOverlayEquip(RE::Actor* targetActor, RE::ActorEquipManager* equ
             }
             const RE::BGSEquipSlot* targetSlot = nullptr;
             if (itm.isWornLeft) {
-                targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F44); // LeftHand
+                targetSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x00013F43);
             }
             SafeEquipObject(equipManager, targetActor, boundObj, targetExtra, targetSlot);
         }
@@ -968,7 +1095,8 @@ void SaveOutfitToSlotImpl(size_t wheelIdx, size_t slotIdx) {
         outfit.itemIDs.reserve(equipped.size());
         outfit.items.reserve(equipped.size());
 
-        size_t ringCount = 0;
+        bool hasLeftRing = false;
+        bool hasRightRing = false;
         for (const auto& entry : equipped) {
             if (entry.object && IsPureApparel(entry.object)) {
                 OutfitItem itm;
@@ -1001,10 +1129,14 @@ void SaveOutfitToSlotImpl(size_t wheelIdx, size_t slotIdx) {
                 }
 
                 if (isRing) {
-                    if (ringCount > 0) {
+                    if (itm.isWornLeft) {
+                        hasLeftRing = true;
+                    } else if (hasRightRing && !hasLeftRing) {
                         itm.isWornLeft = true;
+                        hasLeftRing = true;
+                    } else {
+                        hasRightRing = true;
                     }
-                    ringCount++;
                 }
 
                 if (itm.enchantmentID == 0 && entry.object) {
@@ -1079,9 +1211,11 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
 
     if (targetOutfit.isAddon) {
         size_t addonMatches = 0;
-        for (const auto& entry : currentlyWornEntries) {
-            for (const auto& itm : targetItems) {
-                if (MatchesWornEntry(entry, itm)) {
+        std::vector<bool> consumed(currentlyWornEntries.size(), false);
+        for (const auto& itm : targetItems) {
+            for (size_t i = 0; i < currentlyWornEntries.size(); ++i) {
+                if (!consumed[i] && MatchesWornEntry(currentlyWornEntries[i], itm)) {
+                    consumed[i] = true;
                     addonMatches++;
                     break;
                 }
@@ -1092,11 +1226,13 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
 
         if (allAddonWorn) {
             std::unordered_set<RE::FormID> knownWornIDs;
+            std::vector<bool> unequipConsumed(targetItems.size(), false);
             for (const auto& entry : currentlyWornEntries) {
                 if (!entry.object || !IsPureApparel(entry.object)) continue;
                 bool isTargetAddonItem = false;
-                for (const auto& itm : targetItems) {
-                    if (MatchesWornEntry(entry, itm) || (entry.object->GetFormID() == itm.formID)) {
+                for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+                    if (!unequipConsumed[ti] && MatchesWornEntry(entry, targetItems[ti])) {
+                        unequipConsumed[ti] = true;
                         isTargetAddonItem = true;
                         auto* bound = entry.object->As<RE::TESBoundObject>();
                         if (bound) {
@@ -1119,9 +1255,11 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
     }
 
     size_t regularMatches = 0;
+    std::vector<bool> regularConsumed(currentlyWornEntries.size(), false);
     for (const auto& itm : targetItems) {
-        for (const auto& entry : currentlyWornEntries) {
-            if (MatchesWornEntry(entry, itm)) {
+        for (size_t i = 0; i < currentlyWornEntries.size(); ++i) {
+            if (!regularConsumed[i] && MatchesWornEntry(currentlyWornEntries[i], itm)) {
+                regularConsumed[i] = true;
                 regularMatches++;
                 break;
             }
@@ -1133,11 +1271,13 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
     bool allRegularWorn = (!targetItems.empty() && (regularMatches == targetItems.size() || isCurrentlyActive));
     if (allRegularWorn) {
         std::unordered_set<RE::FormID> knownWornIDs;
+        std::vector<bool> unequipConsumed(targetItems.size(), false);
         for (const auto& entry : currentlyWornEntries) {
             if (!entry.object || !IsPureApparel(entry.object)) continue;
             bool unequippedThis = false;
-            for (const auto& itm : targetItems) {
-                if (MatchesWornEntry(entry, itm) || (entry.object->GetFormID() == itm.formID)) {
+            for (size_t ti = 0; ti < targetItems.size(); ++ti) {
+                if (!unequipConsumed[ti] && MatchesWornEntry(entry, targetItems[ti])) {
+                    unequipConsumed[ti] = true;
                     unequippedThis = true;
                     auto* bound = entry.object->As<RE::TESBoundObject>();
                     if (bound) {
@@ -1150,7 +1290,11 @@ void EquipSlotImpl(size_t wheelIdx, size_t slotIdx) {
                 knownWornIDs.insert(entry.object->GetFormID());
             }
         }
-        ContextFlags curCtx = ExecutionQueue::GetSingleton()->GatherCurrentContext();
+        const bool isPlayerActor = (targetActor == RE::PlayerCharacter::GetSingleton());
+        if (!isPlayerActor) {
+            RestoreUniqueNPCDefaultOutfit(targetActor);
+        }
+        ContextFlags curCtx = ExecutionQueue::GetSingleton()->GatherActorContext(targetActor, isPlayerActor);
         AdaptiveWardrobeManager::GetSingleton()->SetCurrentOutfitID(targetActorID, "");
         AdaptiveWardrobeManager::GetSingleton()->SetManualOverride(targetActorID, curCtx);
         AutoStashInactiveSlotItems(targetActor, &knownWornIDs);
@@ -1181,7 +1325,7 @@ void RetrieveAllOutfitsToPlayer() {
 void StashAllOutfitsToWardrobe() {
     auto targetActor = ResolveActiveTargetActor();
     if (!targetActor) return;
-    AutoStashInactiveSlotItems(targetActor);
+    AutoStashInactiveSlotItems(targetActor, nullptr, true);
     RE::DebugNotification("All inactive outfits stored in wardrobe!");
 }
 
@@ -1343,6 +1487,7 @@ void StashWheelOutfits(size_t wheelIdx) {
                     auto it = actorInv.find(boundObj);
                     if (it != actorInv.end() && it->second.first > 0) {
                         RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), targetItem, boundObj);
+                        if (!xList && RequiresSpecificExtraList(targetItem, boundObj)) continue;
                         if (xList) {
                             SafeStripContainerWornFlags(xList);
                             if (!HasMeaningfulContainerExtraData(xList) || SafeValidateAndCleanExtraData(xList) != 1) {
@@ -1398,6 +1543,7 @@ void RetrieveWheelOutfits(size_t wheelIdx) {
                 auto it = wardrobeInv.find(bound);
                 if (it != wardrobeInv.end() && it->second.first > 0) {
                     RE::ExtraDataList* xList = FindBestMatchingExtraList(it->second.second.get(), targetItem, bound);
+                    if (!xList && RequiresSpecificExtraList(targetItem, bound)) continue;
                     SafeRemoveItem(wardrobe, bound, 1, xList, targetActor);
                 }
             }
