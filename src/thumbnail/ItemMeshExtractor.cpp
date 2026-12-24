@@ -438,7 +438,9 @@ namespace OutfitWheeler::Thumbnail
             name.find("colwig") != std::string::npos ||
             name.find("box") != std::string::npos ||
             name.find("lcol") != std::string::npos ||
-            name.find("col") != std::string::npos) return true;
+            name.find("collision") != std::string::npos ||
+            name.find("_col") != std::string::npos ||
+            name.find("col_") != std::string::npos) return true;
 
         if (name.find("reference") != std::string::npos ||
             name.find("guide") != std::string::npos ||
@@ -553,6 +555,7 @@ namespace OutfitWheeler::Thumbnail
             modelPath.erase(0, 1);
         }
 
+        const std::string rawModelPath = modelPath;
         std::string lowerPath = modelPath;
         std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (lowerPath.rfind("meshes\\", 0) == 0) {
@@ -565,7 +568,7 @@ namespace OutfitWheeler::Thumbnail
         args.postProcess = false;
 
         auto err = RE::BSModelDB::Demand(modelPath.c_str(), rootNode, args);
-        if ((err != RE::BSResource::ErrorCode::kNone || !rootNode) && lowerPath.rfind("meshes\\", 0) != 0) {
+        if (err != RE::BSResource::ErrorCode::kNone || !rootNode) {
             std::string withMeshes = "meshes\\" + modelPath;
             err = RE::BSModelDB::Demand(withMeshes.c_str(), rootNode, args);
         }
@@ -607,7 +610,10 @@ namespace OutfitWheeler::Thumbnail
             bool hasBound{ false };
         };
         std::vector<TempSubmeshEntry> extractedEntries;
-        auto textureSwaps = CollectTextureSwaps(a_item, modelPath);
+        auto textureSwaps = CollectTextureSwaps(a_item, rawModelPath);
+        if (textureSwaps.empty() && rawModelPath != modelPath) {
+            textureSwaps = CollectTextureSwaps(a_item, modelPath);
+        }
 
         for (const auto& geomEntry : geometries) {
             auto* geom = geomEntry.geom;
@@ -982,10 +988,14 @@ namespace OutfitWheeler::Thumbnail
                                     for (uint32_t pv = 0; pv < pVertexCount; ++pv) {
                                         const uint8_t* pvb = buffData->rawVertexData + (pv * pVertexSize);
                                         float rx = 0.0f, ry = 0.0f, rz = 0.0f;
-                                        if (dynPositions && pv < dynCount && !std::isnan(dynPositions[pv].x) && !std::isinf(dynPositions[pv].x)) {
-                                            rx = dynPositions[pv].x;
-                                            ry = dynPositions[pv].y;
-                                            rz = dynPositions[pv].z;
+                                        uint32_t mappedIdx = part.vertexMap ? static_cast<uint32_t>(part.vertexMap[pv]) : pv;
+                                        if (dynPositions && mappedIdx < dynCount &&
+                                            std::isfinite(dynPositions[mappedIdx].x) &&
+                                            std::isfinite(dynPositions[mappedIdx].y) &&
+                                            std::isfinite(dynPositions[mappedIdx].z)) {
+                                            rx = dynPositions[mappedIdx].x;
+                                            ry = dynPositions[mappedIdx].y;
+                                            rz = dynPositions[mappedIdx].z;
                                         } else if (pFullPrec) {
                                             const float* pos = reinterpret_cast<const float*>(pvb + pPosOffset);
                                             if (!std::isnan(pos[0]) && !std::isinf(pos[0]) &&

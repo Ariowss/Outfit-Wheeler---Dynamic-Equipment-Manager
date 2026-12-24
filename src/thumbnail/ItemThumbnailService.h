@@ -52,9 +52,9 @@ namespace OutfitWheeler::Thumbnail
         ItemThumbnailService(const ItemThumbnailService&) = delete;
         ItemThumbnailService& operator=(const ItemThumbnailService&) = delete;
 
-        bool m_initialized{ false };
-        std::deque<RE::TESBoundObject*> m_highPriorityQueue;
-        std::deque<RE::TESBoundObject*> m_normalPriorityQueue;
+        std::atomic<bool> m_initialized{ false };
+        std::deque<RE::FormID> m_highPriorityQueue;
+        std::deque<RE::FormID> m_normalPriorityQueue;
         std::unordered_set<RE::FormID> m_highPriorityFormIDs;
         std::unordered_set<RE::FormID> m_queuedFormIDs;
         std::unordered_set<RE::FormID> m_inFlightFormIDs;

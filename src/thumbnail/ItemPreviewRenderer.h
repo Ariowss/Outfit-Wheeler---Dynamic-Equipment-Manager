@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <mutex>
 
 namespace OutfitWheeler::Thumbnail
 {
@@ -31,8 +32,14 @@ namespace OutfitWheeler::Thumbnail
     private:
         struct SavedPipelineState
         {
-            ID3D11RenderTargetView* prevRTV{ nullptr };
+            ID3D11RenderTargetView* prevRTVs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
             ID3D11DepthStencilView* prevDSV{ nullptr };
+            ID3D11Buffer* prevVB{ nullptr };
+            UINT prevVBStride{ 0 };
+            UINT prevVBOffset{ 0 };
+            ID3D11Buffer* prevIB{ nullptr };
+            DXGI_FORMAT prevIBFormat{ DXGI_FORMAT_UNKNOWN };
+            UINT prevIBOffset{ 0 };
             ID3D11BlendState* prevBlendState{ nullptr };
             float prevBlendFactor[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
             UINT prevSampleMask{ 0xFFFFFFFF };
@@ -47,8 +54,8 @@ namespace OutfitWheeler::Thumbnail
             ID3D11Buffer* prevPSCB{ nullptr };
             ID3D11SamplerState* prevSampler{ nullptr };
             ID3D11ShaderResourceView* prevPSResource{ nullptr };
-            D3D11_VIEWPORT prevViewport{};
-            UINT numViewports{ 1 };
+            D3D11_VIEWPORT prevViewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+            UINT numViewports{ D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE };
             bool active{ false };
 
             void Capture(ID3D11DeviceContext* a_ctx);
@@ -61,6 +68,7 @@ namespace OutfitWheeler::Thumbnail
         ItemPreviewRenderer(const ItemPreviewRenderer&) = delete;
         ItemPreviewRenderer& operator=(const ItemPreviewRenderer&) = delete;
 
+        std::mutex m_renderMutex;
         bool m_initialized{ false };
         bool m_ownsDevice{ false };
         uint32_t m_width{ 512 };

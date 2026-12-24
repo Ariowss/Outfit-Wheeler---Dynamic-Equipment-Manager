@@ -137,6 +137,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
     bool ItemPreviewRenderer::Initialize(ID3D11Device* a_device)
     {
+        std::lock_guard<std::mutex> lock(m_renderMutex);
         if (m_initialized) return true;
         if (!a_device) return false;
 
@@ -166,43 +167,15 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         logger::info("[Thumbnail] Screen resolution: {}x{}, set thumbnail dimensions to {}x{}", screenW, screenH, m_width, m_height);
 
         m_ownsDevice = false;
-        const D3D_FEATURE_LEVEL featureLevels[] = {
-            D3D_FEATURE_LEVEL_11_1,
-            D3D_FEATURE_LEVEL_11_0,
-            D3D_FEATURE_LEVEL_10_1,
-            D3D_FEATURE_LEVEL_10_0
-        };
-        ComPtr<ID3D11Device> isolatedDevice;
-        ComPtr<ID3D11DeviceContext> isolatedContext;
-        D3D_FEATURE_LEVEL achievedLevel = D3D_FEATURE_LEVEL_11_0;
-        HRESULT devHr = D3D11CreateDevice(
-            nullptr,
-            D3D_DRIVER_TYPE_HARDWARE,
-            nullptr,
-            D3D11_CREATE_DEVICE_SINGLETHREADED,
-            featureLevels,
-            static_cast<UINT>(std::size(featureLevels)),
-            D3D11_SDK_VERSION,
-            &isolatedDevice,
-            &achievedLevel,
-            &isolatedContext);
-
-        if (SUCCEEDED(devHr) && isolatedDevice && isolatedContext) {
-            m_device = isolatedDevice;
-            m_context = isolatedContext;
-            m_ownsDevice = true;
-            logger::info("[Thumbnail] Initialized isolated offscreen D3D11 device");
-        } else {
-            m_device = a_device;
-            m_device->GetImmediateContext(&m_context);
-            if (m_context) {
-                ComPtr<ID3D11Multithread> multithread;
-                if (SUCCEEDED(m_context.As(&multithread)) && multithread) {
-                    multithread->SetMultithreadProtected(TRUE);
-                }
+        m_device = a_device;
+        m_device->GetImmediateContext(&m_context);
+        if (m_context) {
+            ComPtr<ID3D11Multithread> multithread;
+            if (SUCCEEDED(m_context.As(&multithread)) && multithread) {
+                multithread->SetMultithreadProtected(TRUE);
             }
-            logger::warn("[Thumbnail] Isolated D3D11CreateDevice failed (0x{:08X}); using shared game device", static_cast<uint32_t>(devHr));
         }
+        logger::info("[Thumbnail] Initialized offscreen thumbnail renderer on game D3D11 device");
 
         if (!m_device || !m_context) return false;
 
@@ -527,8 +500,12 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
                     blockSize = 16; isBC = true;
                 } else if (format == DXGI_FORMAT_BC7_UNORM || format == DXGI_FORMAT_BC7_UNORM_SRGB) {
                     blockSize = 16; isBC = true;
-                } else if (format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM) {
+                } else if (format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+                           format == DXGI_FORMAT_B8G8R8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
+                           format == DXGI_FORMAT_B8G8R8X8_UNORM || format == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB) {
                     blockSize = 4; isBC = false;
+                } else {
+                    format = DXGI_FORMAT_UNKNOWN;
                 }
             }
         }
@@ -616,7 +593,9 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
     void ItemPreviewRenderer::SavedPipelineState::Capture(ID3D11DeviceContext* a_ctx)
     {
         if (!a_ctx) return;
-        a_ctx->OMGetRenderTargets(1, &prevRTV, &prevDSV);
+        a_ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, prevRTVs, &prevDSV);
+        a_ctx->IAGetVertexBuffers(0, 1, &prevVB, &prevVBStride, &prevVBOffset);
+        a_ctx->IAGetIndexBuffer(&prevIB, &prevIBFormat, &prevIBOffset);
         a_ctx->OMGetBlendState(&prevBlendState, prevBlendFactor, &prevSampleMask);
         a_ctx->OMGetDepthStencilState(&prevDSS, &prevStencilRef);
         a_ctx->RSGetState(&prevRS);
@@ -632,8 +611,8 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         a_ctx->PSGetConstantBuffers(0, 1, &prevPSCB);
         a_ctx->PSGetSamplers(0, 1, &prevSampler);
         a_ctx->PSGetShaderResources(0, 1, &prevPSResource);
-        numViewports = 1;
-        a_ctx->RSGetViewports(&numViewports, &prevViewport);
+        numViewports = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        a_ctx->RSGetViewports(&numViewports, prevViewports);
         active = true;
     }
 
@@ -642,11 +621,11 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         if (!active || !a_ctx) return;
         active = false;
 
-        ID3D11Buffer* nullVB[1] = { nullptr };
-        UINT zeroOffset = 0;
-        UINT zeroStride = 0;
-        a_ctx->IASetVertexBuffers(0, 1, nullVB, &zeroStride, &zeroOffset);
-        a_ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
+        a_ctx->IASetVertexBuffers(0, 1, &prevVB, &prevVBStride, &prevVBOffset);
+        if (prevVB) { prevVB->Release(); prevVB = nullptr; }
+
+        a_ctx->IASetIndexBuffer(prevIB, prevIBFormat, prevIBOffset);
+        if (prevIB) { prevIB->Release(); prevIB = nullptr; }
 
         if (prevPSResource) {
             a_ctx->PSSetShaderResources(0, 1, &prevPSResource);
@@ -657,8 +636,10 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
             a_ctx->PSSetShaderResources(0, 1, nullSRV);
         }
 
-        a_ctx->OMSetRenderTargets(1, &prevRTV, prevDSV);
-        if (prevRTV) { prevRTV->Release(); prevRTV = nullptr; }
+        a_ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, prevRTVs, prevDSV);
+        for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) {
+            if (prevRTVs[i]) { prevRTVs[i]->Release(); prevRTVs[i] = nullptr; }
+        }
         if (prevDSV) { prevDSV->Release(); prevDSV = nullptr; }
 
         a_ctx->OMSetBlendState(prevBlendState, prevBlendFactor, prevSampleMask);
@@ -693,7 +674,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         if (prevSampler) { prevSampler->Release(); prevSampler = nullptr; }
 
         if (numViewports > 0) {
-            a_ctx->RSSetViewports(numViewports, &prevViewport);
+            a_ctx->RSSetViewports(numViewports, prevViewports);
         } else {
             a_ctx->RSSetViewports(0, nullptr);
         }
@@ -716,6 +697,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
                                                 uint32_t& outWidth,
                                                 uint32_t& outHeight)
     {
+        std::lock_guard<std::mutex> lock(m_renderMutex);
         if (!m_initialized || !a_item || !m_context) return false;
 
         ID3D11DeviceContext* context = m_context.Get();
@@ -802,20 +784,18 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         XMVECTOR upVec = XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
 
         if (isWeapon) {
-            // Rank the axes (longest, second, shortest) to find the flat plane of the blade/weapon
-            float exts[3] = { dx, dy, dz };
-            int longest = 0;
-            if (exts[1] > exts[longest]) longest = 1;
-            if (exts[2] > exts[longest]) longest = 2;
-
-            int shortest = 0;
-            if (exts[1] < exts[shortest]) shortest = 1;
-            if (exts[2] < exts[shortest]) shortest = 2;
-
-            int second = 3 - longest - shortest;
+            float exts[3] = {
+                std::isfinite(dx) ? dx : 0.0f,
+                std::isfinite(dy) ? dy : 0.0f,
+                std::isfinite(dz) ? dz : 0.0f
+            };
+            int order[3] = { 0, 1, 2 };
+            std::sort(order, order + 3, [&](int a, int b) { return exts[a] < exts[b]; });
+            int shortest = order[0];
+            int second = order[1];
+            int longest = order[2];
 
             float dir[3] = { 0.0f, 0.0f, 0.0f };
-            // Look into the flat side (shortest axis normal) with tilt toward second and along longest
             dir[shortest] = 0.88f;
             dir[second]   = 0.38f;
             dir[longest]  = 0.26f;

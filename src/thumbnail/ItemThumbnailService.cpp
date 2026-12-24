@@ -12,6 +12,23 @@ extern std::atomic<bool> g_isEditModeOpen;
 
 namespace OutfitWheeler::Thumbnail
 {
+    static void ResolveThumbnailKey(RE::TESBoundObject* a_item, std::string& outModName, uint32_t& outLocalFormID)
+    {
+        if (!a_item) {
+            outModName = "__dynamic__";
+            outLocalFormID = 0;
+            return;
+        }
+        auto* file = a_item->GetFile(0);
+        if (file) {
+            outModName = std::string(file->GetFilename());
+            outLocalFormID = a_item->GetLocalFormID();
+        } else {
+            outModName = "__dynamic__";
+            outLocalFormID = a_item->GetFormID();
+        }
+    }
+
     ItemThumbnailService& ItemThumbnailService::GetSingleton()
     {
         static ItemThumbnailService instance;
@@ -26,7 +43,15 @@ namespace OutfitWheeler::Thumbnail
 
     ItemThumbnailService::~ItemThumbnailService()
     {
-        Shutdown();
+        m_stopWorker.store(true, std::memory_order_release);
+        m_saveCv.notify_all();
+        m_scheduleCv.notify_all();
+        if (m_saveWorkerThread.joinable()) {
+            m_saveWorkerThread.detach();
+        }
+        if (m_scheduleWorkerThread.joinable()) {
+            m_scheduleWorkerThread.detach();
+        }
     }
 
     void ItemThumbnailService::Shutdown()
@@ -142,9 +167,9 @@ namespace OutfitWheeler::Thumbnail
     {
         if (!g_showItemPreviews.load(std::memory_order_acquire) || !a_item) return "";
 
-        auto* file = a_item->GetFile(0);
-        std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-        uint32_t localFormID = a_item->GetLocalFormID();
+        std::string modName;
+        uint32_t localFormID = 0;
+        ResolveThumbnailKey(a_item, modName, localFormID);
 
         auto& cache = ThumbnailDiskCache::GetSingleton();
         if (cache.HasThumbnail(modName, localFormID)) {
@@ -189,9 +214,9 @@ namespace OutfitWheeler::Thumbnail
     {
         if (!g_showItemPreviews.load(std::memory_order_acquire) || !a_item) return;
 
-        auto* file = a_item->GetFile(0);
-        std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-        uint32_t localFormID = a_item->GetLocalFormID();
+        std::string modName;
+        uint32_t localFormID = 0;
+        ResolveThumbnailKey(a_item, modName, localFormID);
         if (ThumbnailDiskCache::GetSingleton().HasThumbnail(modName, localFormID)) {
             std::string relPath = ThumbnailDiskCache::GetSingleton().GetRelativePath(modName, localFormID);
             NotifyThumbnailReady(a_item->GetFormID(), relPath);
@@ -206,16 +231,10 @@ namespace OutfitWheeler::Thumbnail
                 if (m_highPriorityFormIDs.contains(formID) || m_inFlightFormIDs.contains(formID)) {
                     return;
                 }
-                for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
-                    if (*it && (*it)->GetFormID() == formID) {
-                        it = m_normalPriorityQueue.erase(it);
-                    } else {
-                        ++it;
-                    }
-                }
+                std::erase(m_normalPriorityQueue, formID);
                 m_queuedFormIDs.erase(formID);
                 m_highPriorityFormIDs.insert(formID);
-                m_highPriorityQueue.push_back(a_item);
+                m_highPriorityQueue.push_back(formID);
             } else {
                 if (m_failedFormIDs.contains(formID)) {
                     return;
@@ -224,7 +243,7 @@ namespace OutfitWheeler::Thumbnail
                     return;
                 }
                 m_queuedFormIDs.insert(formID);
-                m_normalPriorityQueue.push_back(a_item);
+                m_normalPriorityQueue.push_back(formID);
             }
         }
         ScheduleProcessing();
@@ -242,9 +261,9 @@ namespace OutfitWheeler::Thumbnail
             if (a_highPriority) {
                 for (auto* item : a_items) {
                     if (!item) continue;
-                    auto* file = item->GetFile(0);
-                    std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-                    uint32_t localFormID = item->GetLocalFormID();
+                    std::string modName;
+                    uint32_t localFormID = 0;
+                    ResolveThumbnailKey(item, modName, localFormID);
                     if (cache.HasThumbnail(modName, localFormID)) {
                         readyItems.push_back({ item->GetFormID(), cache.GetRelativePath(modName, localFormID) });
                         continue;
@@ -253,25 +272,19 @@ namespace OutfitWheeler::Thumbnail
                     auto formID = item->GetFormID();
                     m_failedFormIDs.erase(formID);
                     if (!m_highPriorityFormIDs.contains(formID) && !m_inFlightFormIDs.contains(formID)) {
-                        for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
-                            if (*it && (*it)->GetFormID() == formID) {
-                                it = m_normalPriorityQueue.erase(it);
-                            } else {
-                                ++it;
-                            }
-                        }
+                        std::erase(m_normalPriorityQueue, formID);
                         m_queuedFormIDs.erase(formID);
                         m_highPriorityFormIDs.insert(formID);
-                        m_highPriorityQueue.push_back(item);
+                        m_highPriorityQueue.push_back(formID);
                     }
                 }
             } else {
                 for (auto rit = a_items.rbegin(); rit != a_items.rend(); ++rit) {
                     auto* item = *rit;
                     if (!item) continue;
-                    auto* file = item->GetFile(0);
-                    std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-                    uint32_t localFormID = item->GetLocalFormID();
+                    std::string modName;
+                    uint32_t localFormID = 0;
+                    ResolveThumbnailKey(item, modName, localFormID);
                     if (cache.HasThumbnail(modName, localFormID)) {
                         readyItems.push_back({ item->GetFormID(), cache.GetRelativePath(modName, localFormID) });
                         continue;
@@ -281,17 +294,11 @@ namespace OutfitWheeler::Thumbnail
                     if (m_failedFormIDs.contains(formID)) continue;
                     if (m_highPriorityFormIDs.contains(formID) || m_inFlightFormIDs.contains(formID)) continue;
                     if (m_queuedFormIDs.contains(formID)) {
-                        for (auto it = m_normalPriorityQueue.begin(); it != m_normalPriorityQueue.end();) {
-                            if (*it && (*it)->GetFormID() == formID) {
-                                it = m_normalPriorityQueue.erase(it);
-                            } else {
-                                ++it;
-                            }
-                        }
+                        std::erase(m_normalPriorityQueue, formID);
                     } else {
                         m_queuedFormIDs.insert(formID);
                     }
-                    m_normalPriorityQueue.push_front(item);
+                    m_normalPriorityQueue.push_front(formID);
                 }
             }
         }
@@ -371,10 +378,11 @@ namespace OutfitWheeler::Thumbnail
                     ProcessQueue(1);
                 } catch (...) {}
             }
-            m_processingScheduled.store(false);
+            m_processingScheduled.store(false, std::memory_order_release);
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
-                bool hasMore = !m_highPriorityQueue.empty() || (!m_normalPriorityQueue.empty() && menuVisible);
+                bool nowMenuVisible = isMenuOpen.load(std::memory_order_acquire) || g_isEditModeOpen.load(std::memory_order_acquire);
+                bool hasMore = !m_highPriorityQueue.empty() || (!m_normalPriorityQueue.empty() && nowMenuVisible);
                 if (hasMore && g_gameFullyLoaded.load(std::memory_order_acquire) && g_showItemPreviews.load(std::memory_order_acquire)) {
                     ScheduleProcessing();
                 }
@@ -400,35 +408,46 @@ namespace OutfitWheeler::Thumbnail
         uint32_t processed = 0;
         uint32_t skipped = 0;
         while (processed < budget && skipped < 100) {
-            RE::TESBoundObject* item = nullptr;
+            RE::FormID formID = 0;
             bool isHighPriority = false;
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
                 if (!m_highPriorityQueue.empty()) {
-                    item = m_highPriorityQueue.front();
+                    formID = m_highPriorityQueue.front();
                     m_highPriorityQueue.pop_front();
                     isHighPriority = true;
-                    if (item) {
-                        m_highPriorityFormIDs.erase(item->GetFormID());
-                        m_queuedFormIDs.erase(item->GetFormID());
-                        m_inFlightFormIDs.insert(item->GetFormID());
+                    if (formID != 0) {
+                        m_highPriorityFormIDs.erase(formID);
+                        m_queuedFormIDs.erase(formID);
+                        m_inFlightFormIDs.insert(formID);
                     }
                 } else if (!m_normalPriorityQueue.empty()) {
-                    item = m_normalPriorityQueue.front();
+                    formID = m_normalPriorityQueue.front();
                     m_normalPriorityQueue.pop_front();
-                    if (item) {
-                        m_queuedFormIDs.erase(item->GetFormID());
-                        m_inFlightFormIDs.insert(item->GetFormID());
+                    if (formID != 0) {
+                        m_queuedFormIDs.erase(formID);
+                        m_inFlightFormIDs.insert(formID);
                     }
                 } else {
                     break;
                 }
             }
 
-            if (item) {
-                auto* file = item->GetFile(0);
-                std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-                uint32_t localFormID = item->GetLocalFormID();
+            RE::TESForm* lookedUp = (formID != 0) ? RE::TESForm::LookupByID(formID) : nullptr;
+            RE::TESBoundObject* item = lookedUp ? lookedUp->As<RE::TESBoundObject>() : nullptr;
+            if (!item) {
+                if (formID != 0) {
+                    std::lock_guard<std::mutex> lock(m_queueMutex);
+                    m_inFlightFormIDs.erase(formID);
+                }
+                skipped++;
+                continue;
+            }
+
+            {
+                std::string modName;
+                uint32_t localFormID = 0;
+                ResolveThumbnailKey(item, modName, localFormID);
 
                 if (!ThumbnailDiskCache::GetSingleton().HasThumbnail(modName, localFormID)) {
                     if (!m_initialized) {
@@ -518,9 +537,9 @@ extern "C" __declspec(dllexport) bool OutfitWheeler_HasThumbnail(uint32_t a_form
     auto* bound = form ? form->As<RE::TESBoundObject>() : nullptr;
     if (!bound) return false;
 
-    auto* file = bound->GetFile(0);
-    std::string modName = file ? std::string(file->GetFilename()) : "Skyrim.esm";
-    uint32_t localFormID = bound->GetLocalFormID();
+    std::string modName;
+    uint32_t localFormID = 0;
+    OutfitWheeler::Thumbnail::ResolveThumbnailKey(bound, modName, localFormID);
 
     return OutfitWheeler::Thumbnail::ThumbnailDiskCache::GetSingleton().HasThumbnail(modName, localFormID);
 }

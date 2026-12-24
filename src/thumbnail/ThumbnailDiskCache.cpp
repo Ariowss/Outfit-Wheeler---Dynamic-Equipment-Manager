@@ -120,60 +120,77 @@ namespace OutfitWheeler::Thumbnail
 
         if (FAILED(hr) || !factory) return false;
 
-        ComPtr<IWICStream> stream;
-        hr = factory->CreateStream(&stream);
-        if (FAILED(hr) || !stream) return false;
+        static std::mutex s_pngWriteMutex;
+        std::lock_guard<std::mutex> writeLock(s_pngWriteMutex);
 
-        hr = stream->InitializeFromFilename(destPath.wstring().c_str(), GENERIC_WRITE);
-        if (FAILED(hr)) return false;
+        std::filesystem::path tmpPath = destPath;
+        tmpPath += L".tmp";
 
-        ComPtr<IWICBitmapEncoder> encoder;
-        hr = factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
-        if (FAILED(hr) || !encoder) return false;
+        bool encodedOk = false;
+        {
+            ComPtr<IWICStream> stream;
+            hr = factory->CreateStream(&stream);
+            if (FAILED(hr) || !stream) return false;
 
-        hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
-        if (FAILED(hr)) return false;
+            hr = stream->InitializeFromFilename(tmpPath.wstring().c_str(), GENERIC_WRITE);
+            if (FAILED(hr)) return false;
 
-        ComPtr<IWICBitmapFrameEncode> frame;
-        ComPtr<IPropertyBag2> props;
-        hr = encoder->CreateNewFrame(&frame, &props);
-        if (FAILED(hr) || !frame) return false;
+            ComPtr<IWICBitmapEncoder> encoder;
+            hr = factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
+            if (FAILED(hr) || !encoder) return false;
 
-        hr = frame->Initialize(props.Get());
-        if (FAILED(hr)) return false;
+            hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
+            if (FAILED(hr)) return false;
 
-        hr = frame->SetSize(width, height);
-        if (FAILED(hr)) return false;
+            ComPtr<IWICBitmapFrameEncode> frame;
+            ComPtr<IPropertyBag2> props;
+            hr = encoder->CreateNewFrame(&frame, &props);
+            if (FAILED(hr) || !frame) return false;
 
-        WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat32bppRGBA;
-        hr = frame->SetPixelFormat(&pixelFormat);
-        if (FAILED(hr)) return false;
+            hr = frame->Initialize(props.Get());
+            if (FAILED(hr)) return false;
 
-        const UINT stride = width * 4;
-        const UINT bufferSize = stride * height;
+            hr = frame->SetSize(width, height);
+            if (FAILED(hr)) return false;
 
-        const uint8_t* writePtr = rgbaPixels;
-        std::vector<uint8_t> convBuffer;
+            WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat32bppRGBA;
+            hr = frame->SetPixelFormat(&pixelFormat);
+            if (FAILED(hr)) return false;
 
-        if (pixelFormat == GUID_WICPixelFormat32bppBGRA) {
-            convBuffer.resize(bufferSize);
-            for (size_t i = 0; i < bufferSize; i += 4) {
-                convBuffer[i + 0] = rgbaPixels[i + 2];
-                convBuffer[i + 1] = rgbaPixels[i + 1];
-                convBuffer[i + 2] = rgbaPixels[i + 0];
-                convBuffer[i + 3] = rgbaPixels[i + 3];
+            const UINT stride = width * 4;
+            const UINT bufferSize = stride * height;
+
+            const uint8_t* writePtr = rgbaPixels;
+            std::vector<uint8_t> convBuffer;
+
+            if (pixelFormat == GUID_WICPixelFormat32bppBGRA) {
+                convBuffer.resize(bufferSize);
+                for (size_t i = 0; i < bufferSize; i += 4) {
+                    convBuffer[i + 0] = rgbaPixels[i + 2];
+                    convBuffer[i + 1] = rgbaPixels[i + 1];
+                    convBuffer[i + 2] = rgbaPixels[i + 0];
+                    convBuffer[i + 3] = rgbaPixels[i + 3];
+                }
+                writePtr = convBuffer.data();
             }
-            writePtr = convBuffer.data();
+
+            hr = frame->WritePixels(height, stride, bufferSize, const_cast<BYTE*>(writePtr));
+            if (SUCCEEDED(hr)) hr = frame->Commit();
+            if (SUCCEEDED(hr)) hr = encoder->Commit();
+            encodedOk = SUCCEEDED(hr);
         }
 
-        hr = frame->WritePixels(height, stride, bufferSize, const_cast<BYTE*>(writePtr));
-        if (FAILED(hr)) return false;
+        if (!encodedOk) {
+            std::error_code rmEc;
+            std::filesystem::remove(tmpPath, rmEc);
+            return false;
+        }
 
-        hr = frame->Commit();
-        if (FAILED(hr)) return false;
-
-        hr = encoder->Commit();
-        if (!SUCCEEDED(hr)) return false;
+        if (!MoveFileExW(tmpPath.wstring().c_str(), destPath.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            std::error_code rmEc;
+            std::filesystem::remove(tmpPath, rmEc);
+            return false;
+        }
 
         {
             std::string savedName = destPath.filename().string();
