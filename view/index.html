@@ -2,117 +2,146 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Outfit Wheeler - Studio & Play Mode</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Outfit Wheeler - Studio &amp; Play Mode</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="ui-wrapper" onclick="handleWrapperClick(event)">
-    <div id="save-toast" class="toast-popup">Outfit Saved!</div>
-    <div id="top-follower-bar" class="edit-only">
+    <div id="save-toast" class="toast-popup" role="status" aria-live="polite">Outfit Saved</div>
+
+    <header id="top-follower-bar" class="edit-only top-command-bar">
         <div class="follower-carousel-container" id="follower-carousel-container">
-            <button class="carousel-arrow prev" onclick="cycleFollowerCarousel(-1)">&#x25C0;</button>
-            <div class="follower-strip" id="follower-strip"></div>
-            <button class="carousel-arrow next" onclick="cycleFollowerCarousel(1)">&#x25B6;</button>
+            <button type="button" class="carousel-arrow prev" onclick="cycleFollowerCarousel(-1)" aria-label="Previous actor">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div class="follower-strip" id="follower-strip" role="tablist" aria-label="Active character"></div>
+            <button type="button" class="carousel-arrow next" onclick="cycleFollowerCarousel(1)" aria-label="Next actor">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
         </div>
-        <button class="top-settings-btn" onclick="openSettingsModal(event)" title="Settings">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
-            </svg>
-            <span>Settings</span>
-        </button>
-        <button id="btn-ui-mode-switch" class="mode-switch-pill" onclick="toggleEditUiMode(event)">Switch to Classic</button>
-    </div>
+
+        <div class="top-bar-actions">
+            <button type="button" id="btn-ui-mode-switch" class="mode-switch-pill" onclick="toggleEditUiMode(event)">Switch to Classic</button>
+            <button type="button" class="top-settings-btn" onclick="openSettingsModal(event)" title="Settings" aria-label="Open settings">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+                </svg>
+                <span>Settings</span>
+            </button>
+        </div>
+    </header>
 
     <main id="studio-main-stage">
-        <section id="panel-inventory" class="glass-panel draggable-panel edit-only" data-panel="inventory">
+        <section id="panel-inventory" class="glass-panel draggable-panel edit-only" data-panel="inventory" aria-label="Apparel Inventory">
             <div class="panel-drag-handle">
-                <span class="drag-title">APPAREL INVENTORY</span>
-                <div class="view-mode-switch">
-                    <button class="mode-btn active" id="btn-inv-grid-mode" onclick="setInventoryViewMode('grid')">Grid</button>
-                    <button class="mode-btn" id="btn-inv-list-mode" onclick="setInventoryViewMode('list')">List</button>
+                <div class="drag-handle-left">
+                    <span class="drag-grip" aria-hidden="true">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg>
+                    </span>
+                    <span class="drag-title">Apparel Inventory</span>
                 </div>
-                <span class="drag-hint">RMB to move</span>
+                <div class="drag-handle-right">
+                    <div class="view-mode-switch" role="group" aria-label="Inventory layout">
+                        <button type="button" class="mode-btn active" id="btn-inv-grid-mode" onclick="setInventoryViewMode('grid')">Grid</button>
+                        <button type="button" class="mode-btn" id="btn-inv-list-mode" onclick="setInventoryViewMode('list')">List</button>
+                    </div>
+                    <span class="drag-hint">RMB drag</span>
+                </div>
             </div>
 
             <div class="panel-header">
                 <div class="inv-source-carousel-wrapper" id="inv-source-carousel-wrapper">
-                    <button class="source-nav-arrow" onclick="cycleInvSource(-1)">&#x25C0;</button>
+                    <button type="button" class="source-nav-arrow" onclick="cycleInvSource(-1)" aria-label="Previous inventory source">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
                     <div class="inv-source-strip" id="inv-source-strip"></div>
-                    <button class="source-nav-arrow" onclick="cycleInvSource(1)">&#x25B6;</button>
-                </div>
-
-                <div class="search-box-wrapper">
-                    <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2">
-                        <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-                    </svg>
-                    <input type="text" class="inventory-search-input" id="inventory-search" placeholder="Search armors, jewelry, mod name..." oninput="onInventorySearchInput(this.value)" onfocus="setTyping(true)" onblur="setTyping(false)">
-                    <button class="search-clear-btn" onclick="clearInventorySearch()">&#x2715;</button>
-                </div>
-
-                <div class="filter-chips-bar">
-                    <button class="filter-chip active" data-cat="ALL" onclick="setCategoryFilter('ALL', event)">
-                        <span>All</span>
-                        <span class="chip-count" id="count-all">0</span>
-                    </button>
-                    <button class="filter-chip chip-armors" data-cat="ARMORS" onclick="setCategoryFilter('ARMORS', event)">
-                        <span class="chip-dot dot-armor"></span>
-                        <span>Armors</span>
-                        <span class="chip-count" id="count-armors">0</span>
-                    </button>
-                    <button class="filter-chip chip-jewelry" data-cat="JEWELRY" onclick="setCategoryFilter('JEWELRY', event)">
-                        <span class="chip-dot dot-gold"></span>
-                        <span>Jewelry</span>
-                        <span class="chip-count" id="count-jewelry">0</span>
+                    <button type="button" class="source-nav-arrow" onclick="cycleInvSource(1)" aria-label="Next inventory source">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                     </button>
                 </div>
 
-                <div class="sort-box-container">
-                    <div class="custom-sort-dropdown" id="custom-sort-dropdown" onclick="toggleSortDropdown(event)">
-                        <span class="custom-sort-selected" id="custom-sort-label">Name (A &rarr; Z)</span>
-                        <svg class="custom-sort-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="pointer-events: none;">
-                            <polyline points="6 9 12 15 18 9"></polyline>
+                <div class="search-toolbar-row">
+                    <div class="search-box-wrapper">
+                        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
                         </svg>
+                        <input type="text" class="inventory-search-input" id="inventory-search" placeholder="Search apparel or mod..." aria-label="Search apparel inventory" oninput="onInventorySearchInput(this.value)" onfocus="setTyping(true)" onblur="setTyping(false)">
+                        <button type="button" class="search-clear-btn" onclick="clearInventorySearch()" aria-label="Clear search">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                     </div>
-                    <div class="custom-sort-list" id="custom-sort-list" style="display: none;">
-                        <div class="sort-optgroup-title">Alphabetical</div>
-                        <div class="sort-item active" data-sort="name_asc" onclick="selectSortOption('name_asc', this, event)">Name (A &rarr; Z)</div>
-                        <div class="sort-item" data-sort="name_desc" onclick="selectSortOption('name_desc', this, event)">Name (Z &rarr; A)</div>
-
-                        <div class="sort-optgroup-title">Combat &amp; Armor</div>
-                        <div class="sort-item" data-sort="rating_desc" onclick="selectSortOption('rating_desc', this, event)">Armor Rating (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="rating_asc" onclick="selectSortOption('rating_asc', this, event)">Armor Rating (Low &rarr; High)</div>
-                        <div class="sort-item" data-sort="class_order" onclick="selectSortOption('class_order', this, event)">Class (Heavy &rarr; Light &rarr; Cloth)</div>
-                        <div class="sort-item" data-sort="slot_order" onclick="selectSortOption('slot_order', this, event)">Body Slot (Head &rarr; Feet)</div>
-
-                        <div class="sort-optgroup-title">Weight &amp; Value</div>
-                        <div class="sort-item" data-sort="weight_asc" onclick="selectSortOption('weight_asc', this, event)">Weight (Low &rarr; High)</div>
-                        <div class="sort-item" data-sort="weight_desc" onclick="selectSortOption('weight_desc', this, event)">Weight (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="value_desc" onclick="selectSortOption('value_desc', this, event)">Value (High &rarr; Low)</div>
-                        <div class="sort-item" data-sort="value_asc" onclick="selectSortOption('value_asc', this, event)">Value (Low &rarr; High)</div>
-
-                        <div class="sort-optgroup-title">Status</div>
-                        <div class="sort-item" data-sort="equipped_first" onclick="selectSortOption('equipped_first', this, event)">Equipped First</div>
-                        <div class="sort-item" data-sort="enchanted_first" onclick="selectSortOption('enchanted_first', this, event)">Enchanted First</div>
-                    </div>
+                    <button type="button" class="btn-icon-toggle" id="btn-toggle-inv-filters" onclick="toggleInventoryFiltersDrawer(event)" title="Filters &amp; Sort" aria-expanded="false">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+                    </button>
                 </div>
 
-                <div class="sort-and-meta-row">
-                    <label class="sort-group-toggle" title="Toggle grouping items by mod name">
-                        <input type="checkbox" id="group-by-mod-toggle" checked onchange="toggleInventoryGroupByMod(this.checked)">
-                        <span>Group Mods</span>
-                    </label>
-                    <div class="group-expand-collapse-actions" id="group-actions-wrapper">
-                        <button class="btn-group-action" id="btn-expand-all" title="Expand All Mod Groups" onclick="expandAllInventoryMods()">
-                            <span>&#x229E; Expand All</span>
+                <div class="inv-filters-drawer" id="inv-filters-drawer">
+                    <div class="filter-chips-bar" role="group" aria-label="Category filter">
+                        <button type="button" class="filter-chip active" data-cat="ALL" onclick="setCategoryFilter('ALL', event)">
+                            <span>All</span>
+                            <span class="chip-count" id="count-all">0</span>
                         </button>
-                        <button class="btn-group-action" id="btn-collapse-all" title="Collapse All Mod Groups" onclick="collapseAllInventoryMods()">
-                            <span>&#x229F; Collapse All</span>
+                        <button type="button" class="filter-chip chip-armors" data-cat="ARMORS" onclick="setCategoryFilter('ARMORS', event)">
+                            <span class="chip-dot dot-armor" aria-hidden="true"></span>
+                            <span>Armors</span>
+                            <span class="chip-count" id="count-armors">0</span>
+                        </button>
+                        <button type="button" class="filter-chip chip-jewelry" data-cat="JEWELRY" onclick="setCategoryFilter('JEWELRY', event)">
+                            <span class="chip-dot dot-gold" aria-hidden="true"></span>
+                            <span>Jewelry</span>
+                            <span class="chip-count" id="count-jewelry">0</span>
                         </button>
                     </div>
-                    <div class="inventory-weight-stat">
-                        <span class="stat-label">Weight:</span>
-                        <span class="stat-value" id="stat-carry-weight">0 / 300</span>
+
+                    <div class="sort-box-container">
+                        <button type="button" class="custom-sort-dropdown" id="custom-sort-dropdown" onclick="toggleSortDropdown(event)" aria-haspopup="listbox" aria-expanded="false">
+                            <span class="custom-sort-selected" id="custom-sort-label">Name (A to Z)</span>
+                            <svg class="custom-sort-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="6 9 12 15 18 9"/>
+                            </svg>
+                        </button>
+                        <div class="custom-sort-list" id="custom-sort-list" role="listbox" style="display: none;">
+                            <div class="sort-optgroup-title">Alphabetical</div>
+                            <div class="sort-item active" role="option" data-sort="name_asc" onclick="selectSortOption('name_asc', this, event)">Name (A to Z)</div>
+                            <div class="sort-item" role="option" data-sort="name_desc" onclick="selectSortOption('name_desc', this, event)">Name (Z to A)</div>
+
+                            <div class="sort-optgroup-title">Combat &amp; Armor</div>
+                            <div class="sort-item" role="option" data-sort="rating_desc" onclick="selectSortOption('rating_desc', this, event)">Armor Rating (High to Low)</div>
+                            <div class="sort-item" role="option" data-sort="rating_asc" onclick="selectSortOption('rating_asc', this, event)">Armor Rating (Low to High)</div>
+                            <div class="sort-item" role="option" data-sort="class_order" onclick="selectSortOption('class_order', this, event)">Class (Heavy, Light, Cloth)</div>
+                            <div class="sort-item" role="option" data-sort="slot_order" onclick="selectSortOption('slot_order', this, event)">Body Slot (Head to Feet)</div>
+
+                            <div class="sort-optgroup-title">Weight &amp; Value</div>
+                            <div class="sort-item" role="option" data-sort="weight_asc" onclick="selectSortOption('weight_asc', this, event)">Weight (Low to High)</div>
+                            <div class="sort-item" role="option" data-sort="weight_desc" onclick="selectSortOption('weight_desc', this, event)">Weight (High to Low)</div>
+                            <div class="sort-item" role="option" data-sort="value_desc" onclick="selectSortOption('value_desc', this, event)">Value (High to Low)</div>
+                            <div class="sort-item" role="option" data-sort="value_asc" onclick="selectSortOption('value_asc', this, event)">Value (Low to High)</div>
+
+                            <div class="sort-optgroup-title">Status</div>
+                            <div class="sort-item" role="option" data-sort="equipped_first" onclick="selectSortOption('equipped_first', this, event)">Equipped First</div>
+                            <div class="sort-item" role="option" data-sort="enchanted_first" onclick="selectSortOption('enchanted_first', this, event)">Enchanted First</div>
+                        </div>
+                    </div>
+
+                    <div class="sort-and-meta-row">
+                        <label class="sort-group-toggle" title="Toggle grouping items by mod name">
+                            <input type="checkbox" id="group-by-mod-toggle" checked onchange="toggleInventoryGroupByMod(this.checked)">
+                            <span>Group Mods</span>
+                        </label>
+                        <div class="group-expand-collapse-actions" id="group-actions-wrapper">
+                            <button type="button" class="btn-group-action" id="btn-expand-all" title="Expand all mod groups" onclick="expandAllInventoryMods()">
+                                <span>Expand</span>
+                            </button>
+                            <button type="button" class="btn-group-action" id="btn-collapse-all" title="Collapse all mod groups" onclick="collapseAllInventoryMods()">
+                                <span>Collapse</span>
+                            </button>
+                        </div>
+                        <div class="inventory-weight-stat">
+                            <span class="stat-label">Carry</span>
+                            <span class="stat-value" id="stat-carry-weight">0 / 300</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -124,8 +153,10 @@
             <div class="item-inspection-card" id="item-inspection-card">
                 <div class="inspect-main-content">
                     <div class="inspect-preview-frame" id="inspect-preview-frame">
-                        <img id="inspect-preview-img" class="inspect-preview-img" src="" alt="" style="display:none;">
-                        <span id="inspect-preview-placeholder" class="inspect-preview-placeholder">👗</span>
+                        <img id="inspect-preview-img" class="inspect-preview-img" src="" alt="" style="display: none;">
+                        <span id="inspect-preview-placeholder" class="inspect-preview-placeholder" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3H8l-2 5 2 2v11h8V10l2-2-2-5z"/><path d="M12 3v18"/><path d="M8 8h8"/></svg>
+                        </span>
                     </div>
                     <div class="inspect-details-column">
                         <div class="inspect-meta-top">
@@ -149,20 +180,20 @@
                         </div>
                     </div>
                 </div>
-                <div class="inspect-enchantment-box" id="inspect-enchantment-box" style="display:none;">
+                <div class="inspect-enchantment-box" id="inspect-enchantment-box" style="display: none;">
                     <p class="ench-desc" id="inspect-ench-desc"></p>
                 </div>
             </div>
 
             <div class="panel-footer-actions">
-                <button class="btn-secondary" onclick="ctxStashAllOutfits(event)">
-                    <span>Stash in Wardrobe</span>
+                <button type="button" class="btn-secondary" onclick="ctxStashAllOutfits(event)" title="Stash inactive outfits in Wardrobe Chest">
+                    <span>Stash</span>
                 </button>
-                <button class="btn-secondary" onclick="ctxRetrieveAllOutfits(event)">
-                    <span>Take All from Wardrobe</span>
+                <button type="button" class="btn-secondary" onclick="ctxRetrieveAllOutfits(event)" title="Take all outfits from Wardrobe Chest">
+                    <span>Take All</span>
                 </button>
-                <button class="btn-secondary btn-full-span" onclick="openTransferAllMenu(event)">
-                    <span>Transfer All To...</span>
+                <button type="button" class="btn-secondary" onclick="openTransferAllMenu(event)" title="Transfer all apparel to another container">
+                    <span>Transfer...</span>
                 </button>
             </div>
 
@@ -176,16 +207,16 @@
             <div class="resize-handle resize-br" onpointerdown="handlePanelResizeStart(event, 'panel-inventory', 'br')"></div>
         </section>
 
-        <section id="panel-viewport" class="center-stage-viewport edit-only"></section>
+        <section id="panel-viewport" class="center-stage-viewport edit-only" aria-label="3D character turntable"></section>
 
         <div id="playmode-wheel-container">
             <div id="wheel-container">
-                <div id="filter-tabs-container">
-                    <div class="filter-tab active" data-tag="ALL" onclick="setWheelContextFilter('ALL', event)">All</div>
-                    <div class="filter-tab" data-tag="City" onclick="setWheelContextFilter('City', event)">City</div>
-                    <div class="filter-tab" data-tag="Home" onclick="setWheelContextFilter('Home', event)">Home</div>
-                    <div class="filter-tab" data-tag="Combat" onclick="setWheelContextFilter('Combat', event)">Combat</div>
-                    <div class="filter-tab" data-tag="Swim" onclick="setWheelContextFilter('Swim', event)">Swim</div>
+                <div id="filter-tabs-container" role="tablist" aria-label="Wheel context filter">
+                    <button type="button" class="filter-tab active" data-tag="ALL" onclick="setWheelContextFilter('ALL', event)">All</button>
+                    <button type="button" class="filter-tab" data-tag="City" onclick="setWheelContextFilter('City', event)">City</button>
+                    <button type="button" class="filter-tab" data-tag="Home" onclick="setWheelContextFilter('Home', event)">Home</button>
+                    <button type="button" class="filter-tab" data-tag="Combat" onclick="setWheelContextFilter('Combat', event)">Combat</button>
+                    <button type="button" class="filter-tab" data-tag="Swim" onclick="setWheelContextFilter('Swim', event)">Swim</button>
                 </div>
 
                 <svg id="wheel-svg" viewBox="0 0 580 580" width="580" height="580"></svg>
@@ -198,84 +229,80 @@
             </div>
         </div>
 
-        <section class="right-unified-studio-container glass-panel draggable-panel edit-only" id="right-dock-container" data-panel="right-dock-container">
+        <section class="right-unified-studio-container glass-panel draggable-panel edit-only" id="right-dock-container" data-panel="right-dock-container" aria-label="Studio Dock">
             <div class="panel-drag-handle">
-                <span class="drag-title">STUDIO DOCK</span>
-                <span class="drag-hint">RMB to move</span>
+                <div class="drag-handle-left">
+                    <span class="drag-grip" aria-hidden="true">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg>
+                    </span>
+                    <span class="drag-title">Studio Dock</span>
+                </div>
+                <span class="drag-hint">RMB drag</span>
             </div>
 
             <div id="studio-pose-bar" class="studio-pose-bar studio-only edit-only">
                 <div class="pose-bar-inner">
-                    <button type="button" class="pose-dropdown-trigger" id="btn-pose-dropdown-trigger" onclick="togglePoseDropdown(event)">
-                        <span class="pose-icon">💃</span>
+                    <button type="button" class="pose-dropdown-trigger" id="btn-pose-dropdown-trigger" onclick="togglePoseDropdown(event)" aria-haspopup="listbox" aria-expanded="false">
+                        <span class="pose-icon" aria-hidden="true">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v6"/><path d="M8 10l4 1 4-1"/><path d="M9.5 21l2.5-7 2.5 7"/></svg>
+                        </span>
                         <span class="pose-selected-label" id="pose-selected-label">Default Stand</span>
-                        <span class="pose-chevron">&#x25BC;</span>
+                        <span class="pose-chevron" aria-hidden="true">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </span>
                     </button>
-                    <select id="studio-pose-select" class="studio-pose-select" style="display:none;" onchange="onStudioPoseChange(this.value)">
-                        <option value="IdleForceDefaultState">Default Stand</option>
-                        <optgroup label="Vanilla Idles">
-                            <option value="IdleWarmHands">Warm Hands</option>
-                            <option value="IdleCrossArms">Cross Arms</option>
-                            <option value="IdleSalute">Salute</option>
-                            <option value="IdleCivilWarCheer">Cheer</option>
-                            <option value="IdlePray">Pray</option>
-                            <option value="IdleSurrender">Surrender</option>
-                            <option value="IdleApplaud">Applaud</option>
-                        </optgroup>
-                        <optgroup label="Compatibility">
-                            <option value="IdleHandsOnHips">Hands on Hips</option>
-                            <option value="IdleModelRunway">Runway Pose</option>
-                            <option value="IdleCombatReady">Combat Ready</option>
-                        </optgroup>
-                    </select>
-                    <button type="button" id="btn-reset-pose" class="btn-reset-pose" onclick="resetStudioPose(event)" title="Reset to default stand">&#x23F9; Reset</button>
+                    <input type="hidden" id="studio-pose-select" class="studio-pose-select" value="IdleForceDefaultState">
+                    <button type="button" id="btn-reset-pose" class="btn-reset-pose" onclick="resetStudioPose(event)" title="Reset to default stand">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        <span>Reset</span>
+                    </button>
                 </div>
-                <div id="studio-pose-dropdown-menu" class="studio-pose-dropdown-menu open-down" style="display:none;">
-                    <div class="pose-menu-item active" data-pose="IdleForceDefaultState" data-name="Default Stand" onclick="selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', event)">
+                <div id="studio-pose-dropdown-menu" class="studio-pose-dropdown-menu open-down" role="listbox" style="display: none;">
+                    <div class="pose-menu-item active" role="option" data-pose="IdleForceDefaultState" data-name="Default Stand" onclick="selectStudioPoseOption('IdleForceDefaultState', 'Default Stand', event)">
                         <span>Default Stand</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
                     <div class="pose-menu-group-label">Vanilla Idles</div>
-                    <div class="pose-menu-item" data-pose="IdleWarmHands" data-name="Warm Hands" onclick="selectStudioPoseOption('IdleWarmHands', 'Warm Hands', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleWarmHands" data-name="Warm Hands" onclick="selectStudioPoseOption('IdleWarmHands', 'Warm Hands', event)">
                         <span>Warm Hands</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCrossArms" data-name="Cross Arms" onclick="selectStudioPoseOption('IdleCrossArms', 'Cross Arms', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleCrossArms" data-name="Cross Arms" onclick="selectStudioPoseOption('IdleCrossArms', 'Cross Arms', event)">
                         <span>Cross Arms</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleSalute" data-name="Salute" onclick="selectStudioPoseOption('IdleSalute', 'Salute', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleSalute" data-name="Salute" onclick="selectStudioPoseOption('IdleSalute', 'Salute', event)">
                         <span>Salute</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCivilWarCheer" data-name="Cheer" onclick="selectStudioPoseOption('IdleCivilWarCheer', 'Cheer', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleCivilWarCheer" data-name="Cheer" onclick="selectStudioPoseOption('IdleCivilWarCheer', 'Cheer', event)">
                         <span>Cheer</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdlePray" data-name="Pray" onclick="selectStudioPoseOption('IdlePray', 'Pray', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdlePray" data-name="Pray" onclick="selectStudioPoseOption('IdlePray', 'Pray', event)">
                         <span>Pray</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleSurrender" data-name="Surrender" onclick="selectStudioPoseOption('IdleSurrender', 'Surrender', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleSurrender" data-name="Surrender" onclick="selectStudioPoseOption('IdleSurrender', 'Surrender', event)">
                         <span>Surrender</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleApplaud" data-name="Applaud" onclick="selectStudioPoseOption('IdleApplaud', 'Applaud', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleApplaud" data-name="Applaud" onclick="selectStudioPoseOption('IdleApplaud', 'Applaud', event)">
                         <span>Applaud</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
                     <div class="pose-menu-group-label">Compatibility</div>
-                    <div class="pose-menu-item" data-pose="IdleHandsOnHips" data-name="Hands on Hips" onclick="selectStudioPoseOption('IdleHandsOnHips', 'Hands on Hips', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleHandsOnHips" data-name="Hands on Hips" onclick="selectStudioPoseOption('IdleHandsOnHips', 'Hands on Hips', event)">
                         <span>Hands on Hips</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleModelRunway" data-name="Runway Pose" onclick="selectStudioPoseOption('IdleModelRunway', 'Runway Pose', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleModelRunway" data-name="Runway Pose" onclick="selectStudioPoseOption('IdleModelRunway', 'Runway Pose', event)">
                         <span>Runway Pose</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
-                    <div class="pose-menu-item" data-pose="IdleCombatReady" data-name="Combat Ready" onclick="selectStudioPoseOption('IdleCombatReady', 'Combat Ready', event)">
+                    <div class="pose-menu-item" role="option" data-pose="IdleCombatReady" data-name="Combat Ready" onclick="selectStudioPoseOption('IdleCombatReady', 'Combat Ready', event)">
                         <span>Combat Ready</span>
-                        <span class="pose-check">&#x2713;</span>
+                        <span class="pose-check">Selected</span>
                     </div>
                 </div>
             </div>
@@ -283,8 +310,10 @@
             <div class="studio-dock-body">
                 <div id="panel-slots-rail" class="slots-rail-subpanel">
                     <div class="rail-header">
-                        <span class="rail-title" id="rail-profile-title">SLOTS</span>
-                        <button class="nav-add-btn" onclick="addSlot()" title="Add Slot">+</button>
+                        <span class="rail-title" id="rail-profile-title">Slots</span>
+                        <button type="button" class="nav-add-btn" onclick="addSlot()" title="Add Slot" aria-label="Add Slot">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        </button>
                     </div>
                     <div class="slots-rail-list" id="slots-rail-list"></div>
                 </div>
@@ -293,69 +322,90 @@
 
                 <div id="panel-slot-details" class="slot-details-subpanel">
                     <div class="wheel-floating-header">
-                        <button class="nav-arrow-btn" onclick="changeWheel(-1)">&#x25C0;</button>
-                        <div class="wheel-title-container">
-                            <span class="wheel-index-label" id="wheel-index-label">WHEEL 1 OF 1</span>
-                            <span class="wheel-custom-name" id="wheel-name">Wheel 1</span>
+                        <div class="wheel-nav-strip">
+                            <button type="button" class="nav-arrow-btn" onclick="changeWheel(-1)" aria-label="Previous wheel">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                            </button>
+                            <div class="wheel-title-container">
+                                <span class="wheel-index-label" id="wheel-index-label">WHEEL 1 OF 1</span>
+                                <span class="wheel-custom-name" id="wheel-name">Wheel 1</span>
+                            </div>
+                            <button type="button" class="nav-arrow-btn" onclick="changeWheel(1)" aria-label="Next wheel">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                            </button>
+                            <button type="button" class="btn-icon-toggle" id="btn-toggle-wheel-actions" onclick="toggleWheelActionsDrawer(event)" title="Wheel actions" aria-expanded="false">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                            </button>
                         </div>
-                        <button class="nav-arrow-btn" onclick="changeWheel(1)">&#x25B6;</button>
-                        <div class="wheel-quick-actions">
-                            <button class="toolbar-btn" onclick="addWheel()">+ Wheel</button>
-                            <button class="toolbar-btn" onclick="sortOutfitsAlphabetically()" title="Sort all outfits alphabetically across wheels">Sort A-Z</button>
-                            <button class="toolbar-btn" onclick="ctxRenameWheel(event)">Rename</button>
-                            <button class="toolbar-btn" onclick="openWheelColorModal(event)" title="Customize Wheel Color">🎨 Color</button>
-                            <button class="toolbar-btn toolbar-btn-danger" onclick="ctxDeleteWheel(event)" title="Delete Current Wheel">Delete</button>
+                        <div class="wheel-quick-actions" id="wheel-quick-actions-drawer">
+                            <button type="button" class="toolbar-btn" onclick="addWheel()">+ Wheel</button>
+                            <button type="button" class="toolbar-btn" onclick="sortOutfitsAlphabetically()" title="Sort all outfits alphabetically across wheels">Sort A-Z</button>
+                            <button type="button" class="toolbar-btn" onclick="ctxRenameWheel(event)">Rename</button>
+                            <button type="button" class="toolbar-btn" onclick="openWheelColorModal(event)" title="Customize Wheel Color">Color</button>
+                            <button type="button" class="toolbar-btn toolbar-btn-danger" onclick="ctxDeleteWheel(event)" title="Delete Current Wheel">Delete</button>
                         </div>
                     </div>
 
                     <div class="drawer-header-row">
                         <div class="drawer-title-group">
                             <span class="drawer-slot-badge" id="drawer-slot-badge">SLOT 1</span>
-                            <span class="drawer-outfit-name" id="drawer-outfit-name" onclick="ctxRenameSlot(event)" style="cursor:pointer;" title="Rename Slot">Outfit 1</span>
-                            <button class="btn-slot-rename" onclick="ctxRenameSlot(event)" title="Rename Slot">Rename</button>
-                            <button class="slot-color-btn" onclick="openSlotColorModal(event)" title="Customize Slot Color">🎨 Color</button>
+                            <span class="drawer-outfit-name" id="drawer-outfit-name" onclick="ctxRenameSlot(event)" title="Click to rename slot">Outfit 1</span>
                         </div>
                         <span class="status-chip chip-equipped" id="drawer-slot-status">EQUIPPED</span>
                     </div>
 
-                    <div class="slot-type-switcher-bar">
-                        <button class="type-switch-btn active" id="btn-type-full" onclick="toggleSlotAddonType(false)">Full Outfit</button>
-                        <button class="type-switch-btn btn-addon" id="btn-type-addon" onclick="toggleSlotAddonType(true)">Addon / Overlay</button>
+                    <div class="inspector-mode-tabs" role="tablist">
+                        <button type="button" class="inspector-mode-tab active" id="btn-inspector-tab-gear" onclick="switchSlotInspectorView('gear', event)">Outfit</button>
+                        <button type="button" class="inspector-mode-tab" id="btn-inspector-tab-rules" onclick="switchSlotInspectorView('rules', event)">Rules &amp; Style</button>
                     </div>
 
-                    <div class="slot-context-and-rating-controls">
-                        <div class="rating-label-text">Preference:</div>
-                        <div class="stars-rating-widget" id="stars-widget">
-                            <span class="star-icon active" onclick="setSlotRatingDirect(1)">&#x2605;</span>
-                            <span class="star-icon active" onclick="setSlotRatingDirect(2)">&#x2605;</span>
-                            <span class="star-icon active" onclick="setSlotRatingDirect(3)">&#x2605;</span>
-                            <span class="star-icon active" onclick="setSlotRatingDirect(4)">&#x2605;</span>
-                            <span class="star-icon active" onclick="setSlotRatingDirect(5)">&#x2605;</span>
+                    <div class="inspector-view-pane active" id="inspector-pane-gear">
+                        <div class="drawer-items-list" id="drawer-items-list"></div>
+                    </div>
+
+                    <div class="inspector-view-pane" id="inspector-pane-rules">
+                        <div class="slot-style-actions-row">
+                            <button type="button" class="btn-slot-rename" onclick="ctxRenameSlot(event)" title="Rename Slot">Rename Slot</button>
+                            <button type="button" class="slot-color-btn" onclick="openSlotColorModal(event)" title="Customize Slot Color">Slot Color</button>
+                        </div>
+
+                        <div class="slot-type-switcher-bar" role="group" aria-label="Slot equipment mode">
+                            <button type="button" class="type-switch-btn active" id="btn-type-full" onclick="toggleSlotAddonType(false)">Full Outfit</button>
+                            <button type="button" class="type-switch-btn btn-addon" id="btn-type-addon" onclick="toggleSlotAddonType(true)">Addon / Overlay</button>
+                        </div>
+
+                        <div class="slot-context-and-rating-controls">
+                            <div class="rating-label-text">Preference</div>
+                            <div class="stars-rating-widget" id="stars-widget" role="radiogroup" aria-label="Outfit preference rating">
+                                <span class="star-icon active" onclick="setSlotRatingDirect(1)">&#x2605;</span>
+                                <span class="star-icon active" onclick="setSlotRatingDirect(2)">&#x2605;</span>
+                                <span class="star-icon active" onclick="setSlotRatingDirect(3)">&#x2605;</span>
+                                <span class="star-icon active" onclick="setSlotRatingDirect(4)">&#x2605;</span>
+                                <span class="star-icon active" onclick="setSlotRatingDirect(5)">&#x2605;</span>
+                            </div>
+                        </div>
+
+                        <div class="inspector-conditions-wrapper">
+                            <div class="mini-tabs-bar" role="tablist">
+                                <button type="button" class="mini-tab active" id="tab-ctx-actions" onclick="switchInspectorContextTab('action', event)">Actions (5)</button>
+                                <button type="button" class="mini-tab" id="tab-ctx-locations" onclick="switchInspectorContextTab('location', event)">Locations (13)</button>
+                                <button type="button" class="mini-tab" id="tab-ctx-weather" onclick="switchInspectorContextTab('weather', event)">Weather &amp; Time (5)</button>
+                            </div>
+                            <div class="mini-tab-content" id="inspector-conditions-chips"></div>
                         </div>
                     </div>
-
-                    <div class="inspector-conditions-wrapper">
-                        <div class="mini-tabs-bar">
-                            <button type="button" class="mini-tab active" id="tab-ctx-actions" onclick="switchInspectorContextTab('action', event)">Actions (5)</button>
-                            <button type="button" class="mini-tab" id="tab-ctx-locations" onclick="switchInspectorContextTab('location', event)">Locations (13)</button>
-                            <button type="button" class="mini-tab" id="tab-ctx-weather" onclick="switchInspectorContextTab('weather', event)">Weather &amp; Time (5)</button>
-                        </div>
-                        <div class="mini-tab-content" id="inspector-conditions-chips"></div>
-                    </div>
-
-                    <div class="drawer-items-list" id="drawer-items-list"></div>
 
                     <div class="drawer-actions-row">
-                        <button class="btn-secondary" id="btn-save-drawer-gear" onclick="saveCurrentEquippedToSlot()">
+                        <button type="button" class="btn-secondary" id="btn-save-drawer-gear" onclick="saveCurrentEquippedToSlot()">
                             <span>Save Gear</span>
                         </button>
-                        <button class="btn-secondary" onclick="addInspectedItemToCurrentSlot()" title="Add selected inventory item to this slot">
+                        <button type="button" class="btn-secondary" onclick="addInspectedItemToCurrentSlot()" title="Add selected inventory item to this slot">
                             <span>+ Add Item</span>
                         </button>
-                        <button class="btn-danger-outline" onclick="ctxDeleteSlot(event)" title="Delete this slot">
+                        <button type="button" class="btn-danger-outline" onclick="ctxDeleteSlot(event)" title="Delete this slot">
                             <span>Delete</span>
                         </button>
-                        <button class="btn-danger-outline" onclick="clearSelectedSlot()" title="Clear items from slot">
+                        <button type="button" class="btn-danger-outline" onclick="clearSelectedSlot()" title="Clear items from slot">
                             <span>Clear</span>
                         </button>
                     </div>
@@ -373,18 +423,22 @@
         </section>
     </main>
 
-    <section id="panel-settings" class="glass-panel edit-only" data-panel="settings" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 440px; max-height: 85vh; z-index: 200000000; flex-direction: column; overflow: hidden; background: rgba(7, 10, 15, 0.95); border: 1px solid rgba(45, 58, 75, 0.65); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,0.9);">
-        <div class="panel-header" style="display: flex; flex-direction: row; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); padding: 10px 14px;">
-            <span class="rail-title" style="font-size: 12px; letter-spacing: 1px;">SETTINGS &amp; CONFIGURATION</span>
-            <button class="modal-close" onclick="hideSettingsModal()">&#x2715;</button>
+    <section id="panel-settings" class="glass-panel edit-only settings-modal-panel" data-panel="settings" role="dialog" aria-modal="true" aria-label="Settings and Configuration" style="display: none;">
+        <div class="settings-modal-header">
+            <div class="settings-header-copy">
+                <span class="rail-title">Settings &amp; Configuration</span>
+            </div>
+            <button type="button" class="modal-close" onclick="hideSettingsModal()" aria-label="Close settings">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
 
-        <div class="panel-body-scrollable settings-grid" style="padding: 14px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;">
+        <div class="panel-body-scrollable settings-grid">
             <div class="settings-section">
                 <h4>Wardrobe &amp; Automation</h4>
-                <div class="checkbox-row" style="margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.08);">
+                <div class="checkbox-row checkbox-row-featured">
                     <input type="checkbox" id="chk-auto-system">
-                    <label for="chk-auto-system" style="font-weight: 700; color: #ffffff;">Enable Automatic Outfit Changer (Environment-based)</label>
+                    <label for="chk-auto-system">Enable Automatic Outfit Changer (Environment-based)</label>
                 </div>
                 <div class="checkbox-row">
                     <input type="checkbox" id="chk-auto-stash">
@@ -398,68 +452,69 @@
 
             <div class="settings-section">
                 <h4>Display &amp; Accessibility</h4>
-                <div class="checkbox-row" style="margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.08);">
+                <div class="checkbox-row checkbox-row-featured">
                     <input type="checkbox" id="chk-enable-previews" checked>
-                    <label for="chk-enable-previews" style="font-weight: 700; color: #ffffff;">Enable 3D Item Previews &amp; Dynamic Thumbnails</label>
+                    <label for="chk-enable-previews">Enable 3D Item Previews &amp; Dynamic Thumbnails</label>
                 </div>
                 <div class="setting-row">
-                    <label>UI &amp; Text Scale</label>
-                    <div style="display:flex; align-items:center; gap:8px; width: 50%;">
-                        <input type="range" id="slider-ui-scale" min="0.75" max="2.5" step="0.05" value="1.0" oninput="onUiScaleInput(this.value)" onchange="onUiScaleChange(this.value)" style="flex:1;">
-                        <span id="txt-ui-scale" style="min-width:38px; text-align:right; font-weight:600; color:var(--text-gold);">1.0x</span>
+                    <label for="slider-ui-scale">UI &amp; Text Scale</label>
+                    <div class="setting-slider-group">
+                        <input type="range" id="slider-ui-scale" min="0.75" max="2.5" step="0.05" value="1.0" oninput="onUiScaleInput(this.value)" onchange="onUiScaleChange(this.value)">
+                        <span id="txt-ui-scale" class="setting-value-readout">1.0x</span>
                     </div>
                 </div>
                 <div class="setting-row">
                     <label>Edit Mode Interface</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <button type="button" id="btn-mode-classic" class="btn-secondary" onclick="setEditUiStyle(0)" style="padding:4px 10px; font-size:11px;">Classic (v2.8)</button>
-                        <button type="button" id="btn-mode-studio" class="btn-secondary" onclick="setEditUiStyle(1)" style="padding:4px 10px; font-size:11px;">Studio (v3.0)</button>
+                    <div class="setting-button-pair">
+                        <button type="button" id="btn-mode-classic" class="btn-secondary btn-compact" onclick="setEditUiStyle(0)">Classic</button>
+                        <button type="button" id="btn-mode-studio" class="btn-secondary btn-compact" onclick="setEditUiStyle(1)">Studio</button>
                     </div>
                 </div>
-                <div class="setting-row" style="margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);">
+                <div class="setting-row setting-row-divider">
                     <label>Thumbnail Cache</label>
-                    <button type="button" class="btn-secondary" onclick="clearThumbnailCache()" style="padding:4px 10px; font-size:11px; display:flex; align-items:center; gap:6px;">
-                        <span>🧹</span> Purge Thumbnail Cache
+                    <button type="button" class="btn-secondary btn-compact" onclick="clearThumbnailCache()">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                        <span>Purge Cache</span>
                     </button>
                 </div>
             </div>
 
             <div class="settings-section">
                 <h4>Theme &amp; Visual Customization</h4>
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <label style="font-size:11px; color:var(--text-secondary);">🌟 Accent &amp; Glow (Neons &amp; Borders)</label>
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <div class="theme-color-preview-chip" id="theme-color-preview-chip" style="width:22px; height:22px; border-radius:4px; border:1px solid var(--border-color); background:var(--accent-primary, #38bdf8); cursor:pointer; box-shadow:0 0 8px var(--accent-glow);" onclick="openThemeColorModal('accent')" title="Click to customize accent color"></div>
-                            <span id="theme-color-hex" style="font-family:monospace; font-size:11px; font-weight:700; color:var(--accent-primary, #38bdf8);">#38BDF8</span>
-                            <button type="button" class="btn-secondary" onclick="openThemeColorModal('accent')" style="padding:3px 9px; font-size:10px;">🎨 Color Spectrum</button>
+                <div class="theme-controls-stack">
+                    <div class="theme-swatch-row">
+                        <label>Accent &amp; Active Borders</label>
+                        <div class="theme-swatch-controls">
+                            <div class="theme-color-preview-chip" id="theme-color-preview-chip" onclick="openThemeColorModal('accent')" title="Customize accent color"></div>
+                            <span id="theme-color-hex" class="theme-hex-readout">#38BDF8</span>
+                            <button type="button" class="btn-secondary btn-xs" onclick="openThemeColorModal('accent')">Pick</button>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <label style="font-size:11px; color:var(--text-secondary);">🎨 Menu Background &amp; Surfaces</label>
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <div class="theme-color-preview-chip" id="theme-bg-preview-chip" style="width:22px; height:22px; border-radius:4px; border:1px solid var(--border-color); background:var(--bg-surface, #070a0f); cursor:pointer; box-shadow:0 0 8px rgba(0,0,0,0.6);" onclick="openThemeColorModal('bg')" title="Click to customize menu background"></div>
-                            <span id="theme-bg-hex" style="font-family:monospace; font-size:11px; font-weight:700; color:var(--text-primary, #f8fafc);">#070A0F</span>
-                            <button type="button" class="btn-secondary" onclick="openThemeColorModal('bg')" style="padding:3px 9px; font-size:10px;">🎨 Color Spectrum</button>
+                    <div class="theme-swatch-row">
+                        <label>Menu Background &amp; Surfaces</label>
+                        <div class="theme-swatch-controls">
+                            <div class="theme-color-preview-chip" id="theme-bg-preview-chip" onclick="openThemeColorModal('bg')" title="Customize menu background"></div>
+                            <span id="theme-bg-hex" class="theme-hex-readout">#070A0F</span>
+                            <button type="button" class="btn-secondary btn-xs" onclick="openThemeColorModal('bg')">Pick</button>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <label style="font-size:11px; color:var(--text-secondary);">✍️ Text &amp; Typography Color</label>
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <div class="theme-color-preview-chip" id="theme-text-preview-chip" style="width:22px; height:22px; border-radius:4px; border:1px solid var(--border-color); background:var(--text-primary, #f8fafc); cursor:pointer; box-shadow:0 0 8px rgba(255,255,255,0.2);" onclick="openThemeColorModal('text')" title="Click to customize text color"></div>
-                            <span id="theme-text-hex" style="font-family:monospace; font-size:11px; font-weight:700; color:var(--text-primary, #f8fafc);">#F8FAFC</span>
-                            <button type="button" class="btn-secondary" onclick="openThemeColorModal('text')" style="padding:3px 9px; font-size:10px;">🎨 Color Spectrum</button>
+                    <div class="theme-swatch-row">
+                        <label>Text &amp; Typography</label>
+                        <div class="theme-swatch-controls">
+                            <div class="theme-color-preview-chip" id="theme-text-preview-chip" onclick="openThemeColorModal('text')" title="Customize text color"></div>
+                            <span id="theme-text-hex" class="theme-hex-readout">#F8FAFC</span>
+                            <button type="button" class="btn-secondary btn-xs" onclick="openThemeColorModal('text')">Pick</button>
                         </div>
                     </div>
-                    <div style="margin-top:2px;">
-                        <div style="font-size:10.5px; color:var(--text-secondary); margin-bottom:5px; font-weight:600;">Coordinated Theme Archetypes</div>
+                    <div class="theme-presets-block">
+                        <div class="theme-presets-label">Coordinated Presets</div>
                         <div class="theme-preset-pills" id="theme-preset-pills"></div>
                     </div>
-                    <div class="setting-row" style="margin-top:2px;">
-                        <label>Surface Tint Depth</label>
-                        <div style="display:flex; align-items:center; gap:8px; width:50%;">
-                            <input type="range" id="slider-theme-depth" min="0" max="100" value="60" oninput="onThemeDepthInput(this.value)" style="flex:1;">
-                            <span id="txt-theme-depth" style="min-width:36px; text-align:right; font-size:11px; font-weight:600; color:var(--text-gold);">60%</span>
+                    <div class="setting-row">
+                        <label for="slider-theme-depth">Surface Tint Depth</label>
+                        <div class="setting-slider-group">
+                            <input type="range" id="slider-theme-depth" min="0" max="100" value="60" oninput="onThemeDepthInput(this.value)">
+                            <span id="txt-theme-depth" class="setting-value-readout">60%</span>
                         </div>
                     </div>
                 </div>
@@ -469,35 +524,35 @@
                 <h4>Keybinds &amp; Controls</h4>
                 <div class="setting-row">
                     <label>Edit Mode Key</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
+                    <div class="keybind-control-group">
                         <div class="modifier-pill-group" id="group-edit-mod">
                             <button type="button" class="mod-pill active" data-mod="0" onclick="selectModPill('edit', 0, event)">None</button>
                             <button type="button" class="mod-pill" data-mod="42" onclick="selectModPill('edit', 42, event)">Shift</button>
                             <button type="button" class="mod-pill" data-mod="29" onclick="selectModPill('edit', 29, event)">Ctrl</button>
                             <button type="button" class="mod-pill" data-mod="56" onclick="selectModPill('edit', 56, event)">Alt</button>
                         </div>
-                        <span id="dd-edit-text" style="display:none;">None</span>
+                        <span id="dd-edit-text" class="sr-hidden">None</span>
                         <button type="button" id="btn-edit-key" class="keybind-btn" onclick="startKeyListen('edit')">[N]</button>
                     </div>
                 </div>
 
                 <div class="setting-row">
                     <label>Play Mode Key</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
+                    <div class="keybind-control-group">
                         <div class="modifier-pill-group" id="group-play-mod">
                             <button type="button" class="mod-pill active" data-mod="0" onclick="selectModPill('play', 0, event)">None</button>
                             <button type="button" class="mod-pill" data-mod="42" onclick="selectModPill('play', 42, event)">Shift</button>
                             <button type="button" class="mod-pill" data-mod="29" onclick="selectModPill('play', 29, event)">Ctrl</button>
                             <button type="button" class="mod-pill" data-mod="56" onclick="selectModPill('play', 56, event)">Alt</button>
                         </div>
-                        <span id="dd-play-text" style="display:none;">None</span>
+                        <span id="dd-play-text" class="sr-hidden">None</span>
                         <button type="button" id="btn-play-key" class="keybind-btn" onclick="startKeyListen('play')">[V]</button>
                     </div>
                 </div>
 
                 <div class="setting-row">
                     <label>Gamepad Button</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
+                    <div class="keybind-control-group">
                         <div class="modifier-pill-group" id="group-gp-play-mod">
                             <button type="button" class="mod-pill" data-mod="0" onclick="selectModPill('gp-play', 0, event)">None</button>
                             <button type="button" class="mod-pill active" data-mod="256" onclick="selectModPill('gp-play', 256, event)">LB</button>
@@ -505,7 +560,7 @@
                             <button type="button" class="mod-pill" data-mod="9" onclick="selectModPill('gp-play', 9, event)">LT</button>
                             <button type="button" class="mod-pill" data-mod="10" onclick="selectModPill('gp-play', 10, event)">RT</button>
                         </div>
-                        <span id="dd-gp-play-text" style="display:none;">LB</span>
+                        <span id="dd-gp-play-text" class="sr-hidden">LB</span>
                         <button type="button" id="btn-gp-play-key" class="keybind-btn" onclick="startGamepadListen('play')">[DPad Right]</button>
                     </div>
                 </div>
@@ -513,164 +568,168 @@
 
             <div class="settings-section">
                 <h4>Backup &amp; Restoration</h4>
-                <p style="font-size: 11px; color: #a0aec0; margin: 0 0 8px 0; line-height: 1.4;">
-                    Export your wheels and slot configurations to a backup file in <code>Data/SKSE/Plugins/backups/</code>, or restore a previous backup snapshot.
+                <p class="settings-helper-copy">
+                    Export wheels and slot presets to <code>Data/SKSE/Plugins/backups/</code> or restore a saved snapshot.
                 </p>
-                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <button type="button" class="btn-secondary" onclick="exportConfiguration()" style="flex: 1; min-width: 110px; padding: 6px 10px; font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                        <span>📥</span> Export Backup
+                <div class="backup-actions-row">
+                    <button type="button" class="btn-secondary btn-compact" onclick="exportConfiguration()">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Export Backup</span>
                     </button>
-                    <button type="button" class="btn-secondary" onclick="importConfiguration()" style="flex: 1; min-width: 110px; padding: 6px 10px; font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                        <span>🔄</span> Restore Latest
+                    <button type="button" class="btn-secondary btn-compact" onclick="importConfiguration()">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        <span>Restore Latest</span>
                     </button>
-                    <button type="button" class="btn-secondary" onclick="openBackupsModal()" style="flex: 1; min-width: 110px; padding: 6px 10px; font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                        <span>📂</span> Browse Backups...
+                    <button type="button" class="btn-secondary btn-compact" onclick="openBackupsModal()">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                        <span>Browse Backups</span>
                     </button>
                 </div>
             </div>
         </div>
 
-        <div class="panel-footer-actions" style="padding: 10px 14px; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; align-items: center; gap: 8px;">
-            <div style="display: flex; gap: 8px;">
-                <button class="btn-secondary" onclick="hideSettingsModal()">Cancel</button>
-                <button class="btn-primary" onclick="saveSettings()">Save Settings</button>
-            </div>
+        <div class="settings-modal-footer">
+            <button type="button" class="btn-secondary" onclick="hideSettingsModal()">Cancel</button>
+            <button type="button" class="btn-primary" onclick="saveSettings()">Save Settings</button>
         </div>
     </section>
 
-    <div id="gamepad-hints-bar" class="gamepad-hints-bar play-only" style="display:none;">
+    <div id="gamepad-hints-bar" class="gamepad-hints-bar play-only" style="display: none;">
         <div class="gp-hint-item"><span class="gp-key">A</span><span>Equip Outfit</span></div>
         <div class="gp-hint-item"><span class="gp-key">B</span><span>Close</span></div>
         <div class="gp-hint-item"><span class="gp-key">LB / RB</span><span>Cycle Wheel</span></div>
         <div class="gp-hint-item"><span class="gp-key">LT / RT</span><span>Filter Context</span></div>
     </div>
 
-    <div id="slot-context-menu" class="context-menu-popup">
+    <div id="slot-context-menu" class="context-menu-popup" role="menu">
         <div class="ctx-header" id="slot-ctx-title">Slot Options</div>
-        <div class="ctx-item" onclick="addSlot()">+ Add Slot</div>
-        <div class="ctx-item" onclick="openSlotColorModal(event)">Customize Slot Color</div>
-        <div class="ctx-item" onclick="ctxSaveOutfit(event)">Save Current Gear</div>
-        <div class="ctx-item" onclick="ctxRenameSlot(event)">Rename Slot</div>
-        <div class="ctx-item" id="ctx-slot-wardrobe-toggle" onclick="ctxToggleSlotWardrobe(event)">Store in Wardrobe</div>
-        <div class="ctx-item" onclick="openContextModal(event)">Conditions &amp; Rating</div>
-        <div class="ctx-item" onclick="ctxMoveSlot(-1, event)">Move Up</div>
-        <div class="ctx-item" onclick="ctxMoveSlot(1, event)">Move Down</div>
+        <div class="ctx-item" role="menuitem" onclick="addSlot()">+ Add Slot</div>
+        <div class="ctx-item" role="menuitem" onclick="openSlotColorModal(event)">Customize Slot Color</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxSaveOutfit(event)">Save Current Gear</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxRenameSlot(event)">Rename Slot</div>
+        <div class="ctx-item" role="menuitem" id="ctx-slot-wardrobe-toggle" onclick="ctxToggleSlotWardrobe(event)">Store in Wardrobe</div>
+        <div class="ctx-item" role="menuitem" onclick="openContextModal(event)">Conditions &amp; Rating</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxMoveSlot(-1, event)">Move Up</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxMoveSlot(1, event)">Move Down</div>
         <div class="ctx-divider"></div>
-        <div class="ctx-item" onclick="ctxClearSlot(event)">Clear Items</div>
-        <div class="ctx-item ctx-danger" onclick="ctxDeleteSlot(event)">Delete Slot</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxClearSlot(event)">Clear Items</div>
+        <div class="ctx-item ctx-danger" role="menuitem" onclick="ctxDeleteSlot(event)">Delete Slot</div>
     </div>
 
-    <div id="item-context-menu" class="context-menu-popup">
+    <div id="item-context-menu" class="context-menu-popup" role="menu">
         <div class="ctx-header" id="item-ctx-title">Item Options</div>
-        <div class="ctx-item" onclick="ctxItemEquipToggle(event)">Equip / Unequip</div>
-        <div class="ctx-item" id="ctx-item-slot-action" onclick="ctxItemAddToCurrentSlot(event)">+ Add to Current Slot</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxItemEquipToggle(event)">Equip / Unequip</div>
+        <div class="ctx-item" role="menuitem" id="ctx-item-slot-action" onclick="ctxItemAddToCurrentSlot(event)">+ Add to Current Slot</div>
         <div class="ctx-divider"></div>
-        <div class="ctx-header">Transfer Item To:</div>
+        <div class="ctx-header">Transfer Item To</div>
         <div id="item-transfer-targets-list" class="item-transfer-targets-container"></div>
         <div class="ctx-divider"></div>
-        <div class="ctx-header">Transfer All Apparel To:</div>
+        <div class="ctx-header">Transfer All Apparel To</div>
         <div id="item-transfer-all-targets-list" class="item-transfer-targets-container"></div>
     </div>
 
-    <div id="transfer-all-context-menu" class="context-menu-popup">
-        <div class="ctx-header" id="transfer-all-ctx-title">Transfer All Apparel To:</div>
+    <div id="transfer-all-context-menu" class="context-menu-popup" role="menu">
+        <div class="ctx-header" id="transfer-all-ctx-title">Transfer All Apparel To</div>
         <div id="transfer-all-targets-list" class="item-transfer-targets-container"></div>
     </div>
 
-    <div id="wheel-context-menu" class="context-menu-popup">
+    <div id="wheel-context-menu" class="context-menu-popup" role="menu">
         <div class="ctx-header">Wheel Options</div>
-        <div class="ctx-item" onclick="openWheelColorModal(event)">🎨 Customize Wheel Color</div>
-        <div class="ctx-item" onclick="addWheel()">+ Create New Wheel</div>
-        <div class="ctx-item" onclick="addSlot()">+ Add Slot</div>
-        <div class="ctx-item" onclick="sortOutfitsAlphabetically()">Sort Outfits (A-Z)</div>
-        <div class="ctx-item" onclick="ctxRenameWheel(event)">Rename Wheel</div>
-        <div class="ctx-item" onclick="ctxMoveWheel(-1, event)">Move Wheel Left</div>
-        <div class="ctx-item" onclick="ctxMoveWheel(1, event)">Move Wheel Right</div>
-        <div class="ctx-item" onclick="openSettingsModal(event)">Settings</div>
+        <div class="ctx-item" role="menuitem" onclick="openWheelColorModal(event)">Customize Wheel Color</div>
+        <div class="ctx-item" role="menuitem" onclick="addWheel()">+ Create New Wheel</div>
+        <div class="ctx-item" role="menuitem" onclick="addSlot()">+ Add Slot</div>
+        <div class="ctx-item" role="menuitem" onclick="sortOutfitsAlphabetically()">Sort Outfits (A-Z)</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxRenameWheel(event)">Rename Wheel</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxMoveWheel(-1, event)">Move Wheel Left</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxMoveWheel(1, event)">Move Wheel Right</div>
+        <div class="ctx-item" role="menuitem" onclick="openSettingsModal(event)">Settings</div>
         <div class="ctx-divider"></div>
-        <div class="ctx-item" onclick="ctxStashAllOutfits(event)">Stash in Wardrobe</div>
-        <div class="ctx-item" onclick="ctxRetrieveAllOutfits(event)">Take All from Wardrobe</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxStashAllOutfits(event)">Stash in Wardrobe</div>
+        <div class="ctx-item" role="menuitem" onclick="ctxRetrieveAllOutfits(event)">Take All from Wardrobe</div>
         <div class="ctx-divider"></div>
-        <div class="ctx-item ctx-danger" onclick="ctxDeleteWheel(event)">Delete Current Wheel</div>
+        <div class="ctx-item ctx-danger" role="menuitem" onclick="ctxDeleteWheel(event)">Delete Current Wheel</div>
     </div>
 
-    <div id="color-picker-modal" class="fullscreen-modal-backdrop" style="display: none;">
-        <div class="modal-card modal-sm" style="max-width: 400px;">
+    <div id="color-picker-modal" class="fullscreen-modal-backdrop" role="dialog" aria-modal="true" style="display: none;">
+        <div class="modal-card modal-sm modal-color-card">
             <div class="modal-header">
                 <h3 id="color-modal-title">Customize Color</h3>
-                <button class="modal-close" onclick="hideColorPickerModal()">&#x2715;</button>
+                <button type="button" class="modal-close" onclick="hideColorPickerModal()" aria-label="Close color picker">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
-            <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; padding: 14px;">
-                <div class="color-target-tabs" id="color-target-tabs" style="display:none;">
-                    <button type="button" class="color-target-tab active" id="tab-color-accent" onclick="switchThemeColorMode('accent')">🌟 Accent</button>
-                    <button type="button" class="color-target-tab" id="tab-color-bg" onclick="switchThemeColorMode('bg')">🎨 Background</button>
-                    <button type="button" class="color-target-tab" id="tab-color-text" onclick="switchThemeColorMode('text')">✍️ Text</button>
+            <div class="modal-body modal-body-stack">
+                <div class="color-target-tabs" id="color-target-tabs" style="display: none;">
+                    <button type="button" class="color-target-tab active" id="tab-color-accent" onclick="switchThemeColorMode('accent')">Accent</button>
+                    <button type="button" class="color-target-tab" id="tab-color-bg" onclick="switchThemeColorMode('bg')">Background</button>
+                    <button type="button" class="color-target-tab" id="tab-color-text" onclick="switchThemeColorMode('text')">Text</button>
                 </div>
-                <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;" id="color-modal-desc">
-                    Pick any custom color from the 2D spectrum canvas, or select an archetype preset below.
-                </div>
+                <p class="modal-helper-copy" id="color-modal-desc">
+                    Pick a custom color from the spectrum canvas, or select a preset below.
+                </p>
 
-                <!-- 2D Color Spectrum Canvas with Interactive Circular Ring Handle -->
                 <div class="color-spectrum-wrapper" id="color-spectrum-wrapper">
                     <canvas id="color-spectrum-canvas" width="360" height="180" class="color-spectrum-canvas"></canvas>
                     <div id="color-spectrum-handle" class="color-spectrum-handle"></div>
                 </div>
 
-                <!-- Preview Swatch, HEX Input & Name Badge -->
                 <div class="color-picker-controls-row">
                     <div class="color-preview-chip-lg" id="modal-color-preview"></div>
                     <div class="color-hex-field-wrap">
                         <span class="color-hex-hash">#</span>
-                        <input type="text" id="modal-color-hex-input" class="modal-hex-input" maxlength="6" value="38BDF8" spellcheck="false" autocomplete="off" oninput="onModalHexTextInput(this.value)">
+                        <input type="text" id="modal-color-hex-input" class="modal-hex-input" maxlength="6" value="38BDF8" spellcheck="false" autocomplete="off" aria-label="Hex color code" oninput="onModalHexTextInput(this.value)">
                     </div>
                     <div class="color-archetype-badge" id="modal-color-name-label">Diamond Blue</div>
                 </div>
 
-                <!-- Preset Archetypes Swatches Grid -->
                 <div class="color-swatches-box">
-                    <div class="color-swatches-hdr">Quick Archetypes</div>
+                    <div class="color-swatches-hdr">Quick Presets</div>
                     <div class="color-swatch-grid" id="modal-color-swatches"></div>
                 </div>
             </div>
-            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
-                <button class="btn-danger-outline" onclick="resetTargetColor()">Reset to Default</button>
-                <div style="display: flex; gap: 8px;">
-                    <button class="btn-secondary" onclick="hideColorPickerModal()">Cancel</button>
-                    <button class="btn-primary" onclick="confirmTargetColor()">Apply Color</button>
+            <div class="modal-footer modal-footer-split">
+                <button type="button" class="btn-danger-outline" onclick="resetTargetColor()">Reset Default</button>
+                <div class="modal-footer-actions">
+                    <button type="button" class="btn-secondary" onclick="hideColorPickerModal()">Cancel</button>
+                    <button type="button" class="btn-primary" onclick="confirmTargetColor()">Apply Color</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <div id="rename-modal" class="fullscreen-modal-backdrop">
+    <div id="rename-modal" class="fullscreen-modal-backdrop" role="dialog" aria-modal="true">
         <div class="modal-card modal-sm">
             <div class="modal-header">
                 <h3 id="modal-title-text">Rename Preset</h3>
-                <button class="modal-close" onclick="hideRenameModal()">&#x2715;</button>
+                <button type="button" class="modal-close" onclick="hideRenameModal()" aria-label="Close rename modal">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
             <div class="modal-body">
-                <input type="text" id="rename-input" class="modal-input" maxlength="30" onkeydown="handleRenameKey(event)">
+                <input type="text" id="rename-input" class="modal-input" maxlength="30" aria-label="Preset name" onkeydown="handleRenameKey(event)">
             </div>
             <div class="modal-footer">
-                <button class="btn-secondary" onclick="hideRenameModal()">Cancel</button>
-                <button class="btn-primary" onclick="confirmRename()">Save</button>
+                <button type="button" class="btn-secondary" onclick="hideRenameModal()">Cancel</button>
+                <button type="button" class="btn-primary" onclick="confirmRename()">Save</button>
             </div>
         </div>
     </div>
 
-    <div id="context-modal" class="fullscreen-modal-backdrop">
+    <div id="context-modal" class="fullscreen-modal-backdrop" role="dialog" aria-modal="true">
         <div class="modal-card">
             <div class="modal-header">
                 <h3>Context Conditions &amp; Rating</h3>
-                <button class="modal-close" onclick="hideContextModal()">&#x2715;</button>
+                <button type="button" class="modal-close" onclick="hideContextModal()" aria-label="Close conditions modal">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
-            <div class="modal-body">
-                <div class="setting-row" style="align-items:center;">
+            <div class="modal-body modal-body-stack">
+                <div class="setting-row">
                     <div>
                         <label>Preference Rating</label>
-                        <div id="modal-stars-value-label" style="font-size:11px; color:var(--text-muted);"></div>
+                        <div id="modal-stars-value-label" class="modal-rating-sublabel"></div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
+                    <div class="modal-rating-controls">
                         <div class="stars-rating-widget" id="modal-stars-widget">
                             <span class="star-icon star active" onclick="setStarRating(1)">&#x2605;</span>
                             <span class="star-icon star active" onclick="setStarRating(2)">&#x2605;</span>
@@ -678,37 +737,42 @@
                             <span class="star-icon star active" onclick="setStarRating(4)">&#x2605;</span>
                             <span class="star-icon star active" onclick="setStarRating(5)">&#x2605;</span>
                         </div>
-                        <button type="button" class="btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="setStarRating(0)">Exclude (0&#x2605;)</button>
+                        <button type="button" class="btn-secondary btn-xs" onclick="setStarRating(0)">Exclude (0)</button>
                     </div>
                 </div>
-                <div class="settings-section" style="margin-top:8px;">
+                <div class="settings-section">
                     <h4>Conditions &amp; Locations</h4>
-                    <div id="modal-conditions-checkboxes-container" style="max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;"></div>
+                    <div id="modal-conditions-checkboxes-container" class="modal-conditions-list"></div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn-secondary" onclick="hideContextModal()">Cancel</button>
-                <button class="btn-primary" onclick="saveSlotContextAndRating()">Save</button>
+                <button type="button" class="btn-secondary" onclick="hideContextModal()">Cancel</button>
+                <button type="button" class="btn-primary" onclick="saveSlotContextAndRating()">Save</button>
             </div>
         </div>
     </div>
 
-    <div id="backups-modal" class="fullscreen-modal-backdrop" style="display: none;">
+    <div id="backups-modal" class="fullscreen-modal-backdrop" role="dialog" aria-modal="true" style="display: none;">
         <div class="modal-card">
             <div class="modal-header">
                 <h3>Restore From Backup</h3>
-                <button class="modal-close" onclick="hideBackupsModal()">&#x2715;</button>
+                <button type="button" class="modal-close" onclick="hideBackupsModal()" aria-label="Close backups modal">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
-            <div class="modal-body" style="padding: 14px; max-height: 380px; overflow-y: auto;">
-                <p style="font-size: 11px; color: var(--text-secondary); margin: 0 0 12px 0; line-height: 1.4;">
-                    Select a configuration snapshot from <code>Data/SKSE/Plugins/backups/</code> to restore:
+            <div class="modal-body modal-body-scroll">
+                <p class="modal-helper-copy">
+                    Select a configuration snapshot from <code>Data/SKSE/Plugins/backups/</code> to restore.
                 </p>
-                <div id="backups-list-container" style="display: flex; flex-direction: column; gap: 8px;">
-                    <div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Loading backups...</div>
+                <div id="backups-list-container" class="backups-list-stack">
+                    <div class="backups-loading-state">Loading backups...</div>
                 </div>
             </div>
-            <div class="modal-footer" style="padding: 10px 14px; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-                <button type="button" class="btn-secondary" onclick="fetchBackupsList()" style="padding: 4px 10px; font-size: 11px;">🔄 Refresh List</button>
+            <div class="modal-footer modal-footer-split">
+                <button type="button" class="btn-secondary btn-compact" onclick="fetchBackupsList()">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    <span>Refresh List</span>
+                </button>
                 <button type="button" class="btn-secondary" onclick="hideBackupsModal()">Close</button>
             </div>
         </div>
