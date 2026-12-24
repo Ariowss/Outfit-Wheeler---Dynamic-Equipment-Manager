@@ -18,6 +18,7 @@ public:
 
     void SetMockData(const json& summaries, const json& items);
     void EnsureCatalogIndexed();
+    void InvalidateItemCache();
 
 private:
     ModCatalogManager() = default;

@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <string>
+#include <unordered_set>
 
 using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 
@@ -53,7 +54,7 @@ std::atomic<bool> g_hotkeysEnabled{ true };
 static std::chrono::steady_clock::time_point g_lastToggleTime{};
 static std::chrono::steady_clock::time_point g_lastFilterTime{};
 static std::chrono::steady_clock::time_point g_lastWheelTime{};
-static uint32_t g_currentGamepadMask = 0;
+static std::unordered_set<uint32_t> g_pressedGamepadKeys;
 static float g_lastSentAngle = -999.0f;
 float g_lockedZoomOffset = 1.0f;
 std::atomic<bool> g_hasLockedZoom{ false };
@@ -66,6 +67,8 @@ struct InputStateSnapshot {
     bool togglePovEnabled{ true };
     bool firstPersonEnabled{ true };
     bool thirdPersonEnabled{ true };
+    bool mountEnabled{ true };
+    bool autoVanityEnabled{ true };
     uint32_t enabledControls{ 0 };
     std::int8_t textEntryCount{ 0 };
 };
@@ -93,6 +96,14 @@ static void CaptureInputState() {
             auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kThirdPerson].get());
             if (state) g_inputStateSnapshot.thirdPersonEnabled = state->IsInputEventHandlingEnabled();
         }
+        if (data.cameraStates[RE::CameraStates::kMount]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kMount].get());
+            if (state) g_inputStateSnapshot.mountEnabled = state->IsInputEventHandlingEnabled();
+        }
+        if (data.cameraStates[RE::CameraStates::kAutoVanity]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kAutoVanity].get());
+            if (state) g_inputStateSnapshot.autoVanityEnabled = state->IsInputEventHandlingEnabled();
+        }
     }
     g_inputStateSnapshot.valid = true;
 }
@@ -118,6 +129,14 @@ static void RestoreInputState() {
         if (data.cameraStates[RE::CameraStates::kThirdPerson]) {
             auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kThirdPerson].get());
             if (state) state->SetInputEventHandlingEnabled(g_inputStateSnapshot.thirdPersonEnabled);
+        }
+        if (data.cameraStates[RE::CameraStates::kMount]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kMount].get());
+            if (state) state->SetInputEventHandlingEnabled(g_inputStateSnapshot.mountEnabled);
+        }
+        if (data.cameraStates[RE::CameraStates::kAutoVanity]) {
+            auto* state = static_cast<RE::ThirdPersonState*>(data.cameraStates[RE::CameraStates::kAutoVanity].get());
+            if (state) state->SetInputEventHandlingEnabled(g_inputStateSnapshot.autoVanityEnabled);
         }
     }
     g_inputStateSnapshot.valid = false;
@@ -287,6 +306,10 @@ void HideWheel() {
     RestoreInputState();
 
     SKSE::GetTaskInterface()->AddTask([]() {
+        if (isMenuOpen.load(std::memory_order_acquire)) {
+            return;
+        }
+        RestoreInputState();
         if (g_isStudioActive.load(std::memory_order_acquire)) {
             RestoreStudioActors();
             SetupStudioCameraAndControls(false);
@@ -482,8 +505,15 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                 }
 
                 if (buttonEvent->IsUp()) {
-                    if (keyCode == g_editKey || keyCode == g_playKey) {
-                        return RE::BSEventNotifyControl::kStop;
+                    if (g_hotkeysEnabled.load(std::memory_order_acquire) && (keyCode == g_editKey || keyCode == g_playKey)) {
+                        bool shift = ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) || ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0);
+                        bool ctrl = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) || ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0);
+                        bool alt = ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0) || ((GetAsyncKeyState(VK_LMENU) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RMENU) & 0x8000) != 0);
+                        bool editMatch = (keyCode == g_editKey && IsModifierMatch(g_editModifierKey, shift, ctrl, alt));
+                        bool playMatch = (keyCode == g_playKey && IsModifierMatch(g_playModifierKey, shift, ctrl, alt));
+                        if (editMatch || playMatch) {
+                            return RE::BSEventNotifyControl::kStop;
+                        }
                     }
                 }
 
@@ -524,12 +554,19 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                     }
                 }
             } else if (device == RE::INPUT_DEVICE::kGamepad) {
+                if (buttonEvent->IsDown()) g_pressedGamepadKeys.insert(keyCode);
+                else if (buttonEvent->IsUp()) g_pressedGamepadKeys.erase(keyCode);
+
                 if (currentlyOpen && isEditMode) {
+                    if (buttonEvent->IsDown()) {
+                        SKSE::GetTaskInterface()->AddTask([keyCode]() {
+                            if (PrismaUI && view != 0) {
+                                PrismaUI->InteropCall(view, "onGamepadButtonPress", std::to_string(keyCode).c_str());
+                            }
+                        });
+                    }
                     return RE::BSEventNotifyControl::kContinue;
                 }
-
-                if (buttonEvent->IsDown()) g_currentGamepadMask |= keyCode;
-                else if (buttonEvent->IsUp()) g_currentGamepadMask &= ~keyCode;
 
                 if (buttonEvent->IsDown()) {
                     if (currentlyOpen && !isEditMode) {
@@ -576,7 +613,7 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                         }
                     } else if (!currentlyOpen) {
                         if (!isTypingActive && g_hotkeysEnabled.load(std::memory_order_acquire)) {
-                            bool gpPlayModMatch = (g_gamepadPlayModifier == 0) || ((g_currentGamepadMask & g_gamepadPlayModifier) != 0);
+                            bool gpPlayModMatch = (g_gamepadPlayModifier == 0) || g_pressedGamepadKeys.contains(g_gamepadPlayModifier);
                             bool gpTriggerPlay = (keyCode == g_gamepadPlayKey && gpPlayModMatch);
 
                             if (gpTriggerPlay) {

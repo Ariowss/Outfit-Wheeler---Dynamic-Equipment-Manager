@@ -168,15 +168,31 @@ void ModCatalogManager::EnsureCatalogIndexed() {
     }
 
     if (!defaultFormIDs.empty()) {
-        m_cachedSummaries.push_back({
-            {"modName", s_defaultMod.name},
-            {"count", static_cast<uint32_t>(defaultFormIDs.size())}
-        });
-        m_modFormIDsMap[s_defaultMod.lower] = std::move(defaultFormIDs);
+        auto existingIt = m_modFormIDsMap.find(s_defaultMod.lower);
+        if (existingIt != m_modFormIDsMap.end()) {
+            existingIt->second.insert(existingIt->second.end(), defaultFormIDs.begin(), defaultFormIDs.end());
+            for (auto& summary : m_cachedSummaries) {
+                if (summary.value("modName", "") == s_defaultMod.name) {
+                    summary["count"] = static_cast<uint32_t>(existingIt->second.size());
+                    break;
+                }
+            }
+        } else {
+            m_cachedSummaries.push_back({
+                {"modName", s_defaultMod.name},
+                {"count", static_cast<uint32_t>(defaultFormIDs.size())}
+            });
+            m_modFormIDsMap[s_defaultMod.lower] = std::move(defaultFormIDs);
+        }
     }
 
     m_catalogIndexed = true;
 #endif
+}
+
+void ModCatalogManager::InvalidateItemCache() {
+    std::lock_guard<std::mutex> lock(m_catalogMutex);
+    m_cachedModItems.clear();
 }
 
 json ModCatalogManager::GetModSummaries() {
@@ -330,7 +346,7 @@ bool ModCatalogManager::SpawnItem(uint32_t rawID, const std::string& targetActor
     if (autoEquip) {
         auto* equipMgr = RE::ActorEquipManager::GetSingleton();
         if (equipMgr) {
-            equipMgr->EquipObject(targetActor, bound, nullptr, 1, nullptr, false, true, true, true);
+            equipMgr->EquipObject(targetActor, bound, nullptr, 1, nullptr, false, false, true, true);
         }
     }
     std::string msg = (autoEquip ? "Equipped: " : "Obtained: ") + itemName;

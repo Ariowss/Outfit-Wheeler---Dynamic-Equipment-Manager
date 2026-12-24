@@ -143,6 +143,9 @@ void SetActorRestrainedAndDontMove(RE::Actor* a_actor, bool a_enable) {
 void OnDomReadyCallbackFunc(PrismaView v) {
     SKSE::log::info("OnDomReadyCallbackFunc fired for View ID: {}", v);
     SKSE::GetTaskInterface()->AddTask([v]() {
+        if (isMenuOpen.load(std::memory_order_acquire)) {
+            return;
+        }
         if (PrismaUI && v != 0) {
             PrismaUI->Unfocus(v);
             PrismaUI->Hide(v);
@@ -519,7 +522,7 @@ void SelectTargetActorListener(const char* data) {
                     player->NotifyAnimationGraph("IdleStop_Loose");
                     player->NotifyAnimationGraph("CameraPitchWalkRunStop");
                     player->EvaluatePackage(true, false);
-                } else {
+                } else if (g_isStudioActive.load(std::memory_order_acquire)) {
                     auto* form = RE::TESForm::LookupByID(targetID);
                     auto* follower = form ? form->As<RE::Actor>() : nullptr;
 
@@ -589,61 +592,61 @@ void SelectTargetActorListener(const char* data) {
 
 void SaveSettingsListener(const char* data) {
     try {
-        json req = json::parse(data);
-        bool editMode = req.value("editMode", false);
-        if (req.contains("wheelScale")) g_wheelScale = req.value("wheelScale", 1.0f);
-        if (req.contains("wheelOffsetX")) g_wheelOffsetX = req.value("wheelOffsetX", 0.0f);
-        if (req.contains("wheelOffsetY")) g_wheelOffsetY = req.value("wheelOffsetY", 0.0f);
-        if (req.contains("uiScale")) g_uiScale = req.value("uiScale", 1.0f);
-        if (req.contains("editUiMode")) g_editUiMode = req.value("editUiMode", 1);
-        if (req.contains("editKey")) {
-            if (req["editKey"].is_number()) g_editKey = req["editKey"].get<uint32_t>();
-            else if (req["editKey"].is_string()) { try { g_editKey = std::stoul(req["editKey"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("editModifierKey")) {
-            if (req["editModifierKey"].is_number()) g_editModifierKey = req["editModifierKey"].get<uint32_t>();
-            else if (req["editModifierKey"].is_string()) { try { g_editModifierKey = std::stoul(req["editModifierKey"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("playKey")) {
-            if (req["playKey"].is_number()) g_playKey = req["playKey"].get<uint32_t>();
-            else if (req["playKey"].is_string()) { try { g_playKey = std::stoul(req["playKey"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("playModifierKey")) {
-            if (req["playModifierKey"].is_number()) g_playModifierKey = req["playModifierKey"].get<uint32_t>();
-            else if (req["playModifierKey"].is_string()) { try { g_playModifierKey = std::stoul(req["playModifierKey"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("gamepadPlayKey")) {
-            if (req["gamepadPlayKey"].is_number()) g_gamepadPlayKey = req["gamepadPlayKey"].get<uint32_t>();
-            else if (req["gamepadPlayKey"].is_string()) { try { g_gamepadPlayKey = std::stoul(req["gamepadPlayKey"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("gamepadPlayModifier")) {
-            if (req["gamepadPlayModifier"].is_number()) g_gamepadPlayModifier = req["gamepadPlayModifier"].get<uint32_t>();
-            else if (req["gamepadPlayModifier"].is_string()) { try { g_gamepadPlayModifier = std::stoul(req["gamepadPlayModifier"].get<std::string>()); } catch (...) {} }
-        }
-        if (req.contains("thumbstickDeadzone")) g_thumbstickDeadzone = req.value("thumbstickDeadzone", 0.25f);
+        json req = json::parse(data ? data : "{}");
+        SKSE::GetTaskInterface()->AddTask([req = std::move(req)]() {
+            bool editMode = req.value("editMode", false);
+            if (req.contains("wheelScale")) g_wheelScale = req.value("wheelScale", 1.0f);
+            if (req.contains("wheelOffsetX")) g_wheelOffsetX = req.value("wheelOffsetX", 0.0f);
+            if (req.contains("wheelOffsetY")) g_wheelOffsetY = req.value("wheelOffsetY", 0.0f);
+            if (req.contains("uiScale")) g_uiScale = req.value("uiScale", 1.0f);
+            if (req.contains("editUiMode")) g_editUiMode = req.value("editUiMode", 1);
+            if (req.contains("editKey")) {
+                if (req["editKey"].is_number()) g_editKey = req["editKey"].get<uint32_t>();
+                else if (req["editKey"].is_string()) { try { g_editKey = std::stoul(req["editKey"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("editModifierKey")) {
+                if (req["editModifierKey"].is_number()) g_editModifierKey = req["editModifierKey"].get<uint32_t>();
+                else if (req["editModifierKey"].is_string()) { try { g_editModifierKey = std::stoul(req["editModifierKey"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("playKey")) {
+                if (req["playKey"].is_number()) g_playKey = req["playKey"].get<uint32_t>();
+                else if (req["playKey"].is_string()) { try { g_playKey = std::stoul(req["playKey"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("playModifierKey")) {
+                if (req["playModifierKey"].is_number()) g_playModifierKey = req["playModifierKey"].get<uint32_t>();
+                else if (req["playModifierKey"].is_string()) { try { g_playModifierKey = std::stoul(req["playModifierKey"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("gamepadPlayKey")) {
+                if (req["gamepadPlayKey"].is_number()) g_gamepadPlayKey = req["gamepadPlayKey"].get<uint32_t>();
+                else if (req["gamepadPlayKey"].is_string()) { try { g_gamepadPlayKey = std::stoul(req["gamepadPlayKey"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("gamepadPlayModifier")) {
+                if (req["gamepadPlayModifier"].is_number()) g_gamepadPlayModifier = req["gamepadPlayModifier"].get<uint32_t>();
+                else if (req["gamepadPlayModifier"].is_string()) { try { g_gamepadPlayModifier = std::stoul(req["gamepadPlayModifier"].get<std::string>()); } catch (...) {} }
+            }
+            if (req.contains("thumbstickDeadzone")) g_thumbstickDeadzone = req.value("thumbstickDeadzone", 0.25f);
 
-        if (req.contains("autoCloseOnEquip")) g_autoCloseOnEquip = req.value("autoCloseOnEquip", true);
-        if (req.contains("autoStashEnabled")) g_autoStashEnabled = req.value("autoStashEnabled", false);
-        if (req.contains("autoSystemEnabled")) g_autoSystemEnabled = req.value("autoSystemEnabled", false);
-        if (req.contains("autoCityEnabled")) g_autoCityEnabled = req.value("autoCityEnabled", true);
-        if (req.contains("autoHomeEnabled")) g_autoHomeEnabled = req.value("autoHomeEnabled", true);
-        if (req.contains("autoCombatEnabled")) g_autoCombatEnabled = req.value("autoCombatEnabled", true);
-        if (req.contains("autoSwimEnabled")) g_autoSwimEnabled = req.value("autoSwimEnabled", true);
-        if (req.contains("themeAccentColor")) g_themeAccentColor = req.value("themeAccentColor", "#38bdf8");
-        if (req.contains("themeBgColor")) g_themeBgColor = req.value("themeBgColor", "#070a0f");
-        if (req.contains("themeTextColor")) g_themeTextColor = req.value("themeTextColor", "#f8fafc");
-        if (req.contains("themeDepth")) g_themeDepth = req.value("themeDepth", 0.60f);
-        if (req.contains("themePreset")) g_themePreset = req.value("themePreset", "sapphire");
-        if (req.contains("showItemPreviews")) g_showItemPreviews.store(req.value("showItemPreviews", true), std::memory_order_relaxed);
+            if (req.contains("autoCloseOnEquip")) g_autoCloseOnEquip = req.value("autoCloseOnEquip", true);
+            if (req.contains("autoStashEnabled")) g_autoStashEnabled = req.value("autoStashEnabled", false);
+            if (req.contains("autoSystemEnabled")) g_autoSystemEnabled = req.value("autoSystemEnabled", false);
+            if (req.contains("autoCityEnabled")) g_autoCityEnabled = req.value("autoCityEnabled", true);
+            if (req.contains("autoHomeEnabled")) g_autoHomeEnabled = req.value("autoHomeEnabled", true);
+            if (req.contains("autoCombatEnabled")) g_autoCombatEnabled = req.value("autoCombatEnabled", true);
+            if (req.contains("autoSwimEnabled")) g_autoSwimEnabled = req.value("autoSwimEnabled", true);
+            if (req.contains("themeAccentColor")) g_themeAccentColor = req.value("themeAccentColor", "#38bdf8");
+            if (req.contains("themeBgColor")) g_themeBgColor = req.value("themeBgColor", "#070a0f");
+            if (req.contains("themeTextColor")) g_themeTextColor = req.value("themeTextColor", "#f8fafc");
+            if (req.contains("themeDepth")) g_themeDepth = req.value("themeDepth", 0.60f);
+            if (req.contains("themePreset")) g_themePreset = req.value("themePreset", "sapphire");
+            if (req.contains("showItemPreviews")) g_showItemPreviews.store(req.value("showItemPreviews", true), std::memory_order_relaxed);
 
-        SaveINI();
-        SaveDataInternal();
+            SaveINI();
+            SaveDataInternal();
 
-        SKSE::GetTaskInterface()->AddTask([editMode]() {
             if (editMode) {
                 if (g_editUiMode == 0) {
                     SetupStudioCameraAndControls(false);
-                } else {
+                } else if (!g_isStudioActive.load(std::memory_order_acquire)) {
                     InitializeStudioStage();
                     SetupStudioCameraAndControls(true);
                 }
@@ -662,14 +665,11 @@ void SetTypingModeListener(const char* data) {
         json req = json::parse(data ? data : "{}");
         bool typing = req.value("typing", req.value("isTyping", false));
         g_isTyping.store(typing, std::memory_order_release);
-        SKSE::GetTaskInterface()->AddTask([typing]() {
+        SKSE::GetTaskInterface()->AddTask([]() {
             auto controlMap = RE::ControlMap::GetSingleton();
             if (controlMap) {
-                if (typing) {
-                    controlMap->GetRuntimeData().textEntryCount = 1;
-                } else {
-                    controlMap->GetRuntimeData().textEntryCount = 0;
-                }
+                const bool active = isMenuOpen.load(std::memory_order_acquire) && g_isTyping.load(std::memory_order_acquire);
+                controlMap->GetRuntimeData().textEntryCount = active ? 1 : 0;
             }
         });
     } catch (...) {}
@@ -1582,11 +1582,16 @@ void TransferAllInventoryListener(const char* data) {
                         if (bound) {
                             int32_t remaining = data.first;
                             if (data.second && data.second->extraLists) {
+                                std::vector<RE::ExtraDataList*> xListSnapshot;
                                 for (auto* xList : *data.second->extraLists) {
+                                    if (xList) xListSnapshot.push_back(xList);
+                                }
+                                for (auto* xList : xListSnapshot) {
                                     if (remaining <= 0) break;
-                                    srcContainer->RemoveItem(bound, 1, RE::ITEM_REMOVE_REASON::kStoreInContainer, xList, dstContainer);
-                                    totalCount++;
-                                    remaining--;
+                                    int32_t xCount = std::clamp(xList->GetCount(), 1, remaining);
+                                    srcContainer->RemoveItem(bound, xCount, RE::ITEM_REMOVE_REASON::kStoreInContainer, xList, dstContainer);
+                                    totalCount += static_cast<size_t>(xCount);
+                                    remaining -= xCount;
                                 }
                             }
                             if (remaining > 0) {
@@ -2137,13 +2142,16 @@ void ClearThumbnailCacheListener(const char* data) {
         }
         if (ec) hadError = true;
         OutfitWheeler::Thumbnail::ThumbnailDiskCache::GetSingleton().RescanCache();
-        if (PrismaUI && view != 0) {
-            json res;
-            res["success"] = !hadError;
-            res["removed"] = removed;
-            PrismaUI->InteropCall(view, "onThumbnailCacheCleared", res.dump().c_str());
-        }
-        RE::DebugNotification(("Thumbnail cache cleared: " + std::to_string(removed) + " files removed").c_str());
+        ModCatalogManager::GetSingleton()->InvalidateItemCache();
+        SKSE::GetTaskInterface()->AddTask([hadError, removed]() {
+            if (PrismaUI && view != 0) {
+                json res;
+                res["success"] = !hadError;
+                res["removed"] = removed;
+                PrismaUI->InteropCall(view, "onThumbnailCacheCleared", res.dump().c_str());
+            }
+            RE::DebugNotification(("Thumbnail cache cleared: " + std::to_string(removed) + " files removed").c_str());
+        });
     } catch (...) {}
 }
 
@@ -2248,7 +2256,7 @@ void RequestModCatalogSummaryListener(const char*) {
         if (!PrismaUI || view == 0) return;
         try {
             json summaries = ModCatalogManager::GetSingleton()->GetModSummaries();
-            PrismaUI->InteropCall(view, "onModCatalogSummaryReady", summaries.dump().c_str());
+            PrismaUI->InteropCall(view, "onModCatalogSummaryReady", summaries.dump(-1, ' ', false, json::error_handler_t::replace).c_str());
         } catch (...) {}
     });
 }
@@ -2267,7 +2275,7 @@ void RequestModCatalogItemsListener(const char* data) {
                     {"modName", modName},
                     {"items", items}
                 };
-                PrismaUI->InteropCall(view, "onModCatalogItemsReady", res.dump().c_str());
+                PrismaUI->InteropCall(view, "onModCatalogItemsReady", res.dump(-1, ' ', false, json::error_handler_t::replace).c_str());
             } catch (...) {}
         });
     } catch (...) {}
@@ -2386,10 +2394,13 @@ void SetStudioPoseListener(const char* data) {
 
 void RequestPosePacksListener(const char*) {
     if (!PrismaUI || view == 0) return;
-    try {
-        json packs = GetDiscoveredPosePacksJson();
-        PrismaUI->InteropCall(view, "onPosePacksReady", packs.dump().c_str());
-    } catch (...) {}
+    SKSE::GetTaskInterface()->AddTask([]() {
+        if (!PrismaUI || view == 0) return;
+        try {
+            json packs = GetDiscoveredPosePacksJson();
+            PrismaUI->InteropCall(view, "onPosePacksReady", packs.dump(-1, ' ', false, json::error_handler_t::replace).c_str());
+        } catch (...) {}
+    });
 }
 
 void RegisterJSListeners(PrismaView v) {
