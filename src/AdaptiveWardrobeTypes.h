@@ -93,6 +93,11 @@ inline bool HasContext(ContextFlags mask, ContextFlags flag) {
     return (static_cast<uint64_t>(mask) & static_cast<uint64_t>(flag)) != 0;
 }
 
+inline bool HasAllContext(ContextFlags mask, ContextFlags required) {
+    const uint64_t req = static_cast<uint64_t>(required);
+    return req != 0 && (static_cast<uint64_t>(mask) & req) == req;
+}
+
 enum class ControlState : uint8_t {
     Normal = 0,
     Favorite,

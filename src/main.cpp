@@ -2,6 +2,7 @@
 #include "PrismaUI_API.h"
 #include "Settings.h"
 #include "OutfitManager.h"
+#include "AdaptiveWardrobeManager.h"
 #include "EquipmentManager.h"
 #include "InputHandler.h"
 #include "JSInterop.h"
@@ -82,15 +83,8 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
         g_gameFullyLoaded.store(false, std::memory_order_release);
         g_gameSessionGeneration.fetch_add(1, std::memory_order_acq_rel);
         ExecutionQueue::GetSingleton()->ResetEnvironmentState();
-        isMenuOpen.store(false, std::memory_order_release);
-        g_isEditModeOpen.store(false, std::memory_order_release);
-        g_isTyping.store(false, std::memory_order_release);
+        HideWheel();
         SKSE::GetTaskInterface()->AddTask([]() {
-            if (PrismaUI && view != 0) {
-                PrismaUI->Unfocus(view);
-                PrismaUI->Hide(view);
-            }
-            RestoreStudioActors();
             auto player = RE::PlayerCharacter::GetSingleton();
             auto cam = RE::PlayerCamera::GetSingleton();
             if (cam && player) {
@@ -100,25 +94,15 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
     } else if (message->type == SKSE::MessagingInterface::kPostLoadGame || message->type == SKSE::MessagingInterface::kNewGame) {
         LoadData();
         LoadINI();
-        // PrismaUI can become available after kDataLoaded on some runtime/plugin
-        // combinations.  Retrying here fixes a permanently dead wheel on those
-        // installations (notably reported on the 1.7 runtime family).
         EnsurePrismaView();
         SanitizeWardrobeContainer();
         OutfitWheeler::Thumbnail::ItemThumbnailService::GetSingleton().Initialize();
         ExecutionQueue::GetSingleton()->ResetEnvironmentState();
         ExecutionQueue::GetSingleton()->RegisterEvents();
-        isMenuOpen.store(false, std::memory_order_release);
-        g_isEditModeOpen.store(false, std::memory_order_release);
-        g_isTyping.store(false, std::memory_order_release);
+        HideWheel();
         SKSE::GetTaskInterface()->AddTask([]() {
             g_gameFullyLoaded.store(true, std::memory_order_release);
             ExecutionQueue::GetSingleton()->QueueManagedOutfitReapply();
-            if (PrismaUI && view != 0) {
-                PrismaUI->Unfocus(view);
-                PrismaUI->Hide(view);
-            }
-            RestoreStudioActors();
             auto player = RE::PlayerCharacter::GetSingleton();
             auto cam = RE::PlayerCamera::GetSingleton();
             if (cam && player) {
@@ -140,15 +124,66 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
 
     auto serialization = SKSE::GetSerializationInterface();
     if (serialization) {
+        constexpr std::uint32_t kCurrentOutfitsRecord = 'COUT';
+        constexpr std::uint32_t kCurrentOutfitsVersion = 1;
+
         serialization->SetUniqueID('OFWL');
-        serialization->SetSaveCallback([](SKSE::SerializationInterface*) {
+        serialization->SetSaveCallback([](SKSE::SerializationInterface* a_intfc) {
             SanitizeWardrobeContainer();
+            if (!a_intfc) return;
+            auto entries = AdaptiveWardrobeManager::GetSingleton()->GetAllCurrentOutfitIDs();
+            if (entries.empty()) return;
+            if (!a_intfc->OpenRecord(kCurrentOutfitsRecord, kCurrentOutfitsVersion)) return;
+            const std::uint32_t count = static_cast<std::uint32_t>(entries.size());
+            a_intfc->WriteRecordData(&count, sizeof(count));
+            for (const auto& [actorID, outfitID] : entries) {
+                a_intfc->WriteRecordData(&actorID, sizeof(actorID));
+                const std::uint32_t len = static_cast<std::uint32_t>(outfitID.size());
+                a_intfc->WriteRecordData(&len, sizeof(len));
+                if (len > 0) {
+                    a_intfc->WriteRecordData(outfitID.data(), len);
+                }
+            }
         });
-        serialization->SetLoadCallback([](SKSE::SerializationInterface*) {
+        serialization->SetLoadCallback([](SKSE::SerializationInterface* a_intfc) {
             SanitizeWardrobeContainer();
+            if (!a_intfc) return;
+            auto* manager = AdaptiveWardrobeManager::GetSingleton();
+            std::uint32_t type = 0;
+            std::uint32_t version = 0;
+            std::uint32_t length = 0;
+            while (a_intfc->GetNextRecordInfo(type, version, length)) {
+                if (type == kCurrentOutfitsRecord && version == kCurrentOutfitsVersion) {
+                    std::uint32_t count = 0;
+                    if (!a_intfc->ReadRecordData(&count, sizeof(count))) break;
+                    for (std::uint32_t i = 0; i < count; ++i) {
+                        RE::FormID savedActorID = 0;
+                        std::uint32_t len = 0;
+                        if (!a_intfc->ReadRecordData(&savedActorID, sizeof(savedActorID))) break;
+                        if (!a_intfc->ReadRecordData(&len, sizeof(len))) break;
+                        if (len > 256) break;
+                        std::string outfitID(len, '\0');
+                        if (len > 0 && !a_intfc->ReadRecordData(outfitID.data(), len)) break;
+
+                        RE::FormID resolvedID = savedActorID;
+                        if (savedActorID != 0x00000007 && savedActorID != 0x00000014 && savedActorID != 0) {
+                            if (!a_intfc->ResolveFormID(savedActorID, resolvedID)) {
+                                continue;
+                            }
+                        } else {
+                            resolvedID = 0x00000007;
+                        }
+                        if (!outfitID.empty()) {
+                            manager->SetCurrentOutfitID(resolvedID, outfitID);
+                        }
+                    }
+                }
+            }
         });
         serialization->SetRevertCallback([](SKSE::SerializationInterface*) {
             SanitizeWardrobeContainer();
+            RestoreSuppressedDefaultOutfits();
+            AdaptiveWardrobeManager::GetSingleton()->ClearAllCurrentOutfitIDs();
         });
     }
 

@@ -52,6 +52,8 @@ public:
 
     void SetCurrentOutfitID(RE::FormID a_actorID, const std::string& id);
     std::string GetCurrentOutfitID(RE::FormID a_actorID);
+    std::vector<std::pair<RE::FormID, std::string>> GetAllCurrentOutfitIDs() const;
+    void ClearAllCurrentOutfitIDs();
     void SetManualOverride(RE::FormID a_actorID, ContextFlags context);
 };
 

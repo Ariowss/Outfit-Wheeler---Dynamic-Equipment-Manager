@@ -159,13 +159,11 @@ std::optional<SelectionResult> AdaptiveWardrobeManager::SelectOptimalOutfit(RE::
         if (data.preSpecialConditionOutfitID.empty() && !data.currentOutfitID.empty()) {
             data.preSpecialConditionOutfitID = data.currentOutfitID;
         }
-    } else if (!data.preSpecialConditionOutfitID.empty()) {
+    } else if (!isEmergency && !HasContext(targetContext, ContextFlags::Combat) && !data.preSpecialConditionOutfitID.empty()) {
         std::string revertID = data.preSpecialConditionOutfitID;
         data.preSpecialConditionOutfitID.clear();
         for (const auto& outfit : data.wardrobe) {
-            if (outfit.id == revertID && outfit.controlState != ControlState::Excluded && outfit.preferenceStars > 0) {
-                data.isManualOverride = true;
-                data.manualOverrideContext = targetContext;
+            if (outfit.id == revertID && (!outfit.items.empty() || !outfit.itemIDs.empty())) {
                 SelectionResult res;
                 res.selectedOutfit = outfit;
                 res.reasonCode = "Reverting to Previous Outfit";
@@ -186,7 +184,7 @@ std::optional<SelectionResult> AdaptiveWardrobeManager::SelectOptimalOutfit(RE::
         for (const auto& outfit : data.wardrobe) {
             if (outfit.id == data.currentOutfitID && outfit.controlState != ControlState::Excluded && outfit.preferenceStars > 0) {
                 for (const auto& rule : outfit.suitabilities) {
-                    if (HasContext(rule.contextMask, targetContext) || rule.contextMask == targetContext) {
+                    if (HasAllContext(rule.contextMask, targetContext)) {
                         SelectionResult res;
                         res.selectedOutfit = outfit;
                         res.reasonCode = "Current Outfit Already Suitable";
@@ -204,7 +202,7 @@ std::optional<SelectionResult> AdaptiveWardrobeManager::SelectOptimalOutfit(RE::
     for (const auto& outfit : data.wardrobe) {
         if (outfit.preferenceStars == 0 || outfit.controlState == ControlState::Excluded || outfit.suitabilities.empty()) continue;
         for (const auto& rule : outfit.suitabilities) {
-            if (HasContext(rule.contextMask, targetContext) || (rule.contextMask & targetContext) != ContextFlags::None) {
+            if (HasAllContext(rule.contextMask, targetContext)) {
                 candidates.push_back(&outfit);
                 break;
             }
@@ -303,12 +301,22 @@ void AdaptiveWardrobeManager::RecordOutfitEquipped(RE::FormID a_actorID, const s
     std::lock_guard<std::mutex> lock(wardrobeMutex);
     auto& data = GetOrCreateWardrobeData(a_actorID);
     data.currentOutfitID = outfitID;
-
     data.isManualOverride = isManual;
-    auto* form = RE::TESForm::LookupByID(a_actorID);
-    auto* actor = form ? form->As<RE::Actor>() : nullptr;
+    if (isManual) {
+        data.preSpecialConditionOutfitID.clear();
+    }
+
+    const bool isPlayerID = (a_actorID == 0 || a_actorID == 0x00000007 || a_actorID == 0x00000014);
+    RE::Actor* actor = nullptr;
+    if (isPlayerID) {
+        actor = RE::PlayerCharacter::GetSingleton();
+    } else {
+        auto* form = RE::TESForm::LookupByID(a_actorID);
+        actor = form ? form->As<RE::Actor>() : nullptr;
+    }
+
     if (actor) {
-        const bool isPlayer = actor->IsPlayerRef() || a_actorID == 0x00000007 || a_actorID == 0x00000014;
+        const bool isPlayer = isPlayerID || actor->IsPlayerRef();
         data.manualOverrideContext = ResolveContextHierarchy(ExecutionQueue::GetSingleton()->GatherActorContext(actor, isPlayer));
     } else {
         data.manualOverrideContext = ContextFlags::Default;
@@ -330,6 +338,28 @@ std::string AdaptiveWardrobeManager::GetCurrentOutfitID(RE::FormID a_actorID) {
     std::lock_guard<std::mutex> lock(wardrobeMutex);
     auto& data = GetOrCreateWardrobeData(a_actorID);
     return data.currentOutfitID;
+}
+
+std::vector<std::pair<RE::FormID, std::string>> AdaptiveWardrobeManager::GetAllCurrentOutfitIDs() const {
+    std::lock_guard<std::mutex> lock(wardrobeMutex);
+    std::vector<std::pair<RE::FormID, std::string>> result;
+    result.reserve(actorWardrobes.size());
+    for (const auto& [actorID, data] : actorWardrobes) {
+        if (!data.currentOutfitID.empty()) {
+            result.emplace_back(actorID, data.currentOutfitID);
+        }
+    }
+    return result;
+}
+
+void AdaptiveWardrobeManager::ClearAllCurrentOutfitIDs() {
+    std::lock_guard<std::mutex> lock(wardrobeMutex);
+    for (auto& [actorID, data] : actorWardrobes) {
+        data.currentOutfitID.clear();
+        data.preSpecialConditionOutfitID.clear();
+        data.isManualOverride = false;
+        data.manualOverrideContext = ContextFlags::None;
+    }
 }
 
 void AdaptiveWardrobeManager::SetManualOverride(RE::FormID a_actorID, ContextFlags context) {
