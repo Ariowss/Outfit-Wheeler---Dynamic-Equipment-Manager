@@ -135,7 +135,7 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         return instance;
     }
 
-    bool ItemPreviewRenderer::Initialize(ID3D11Device* a_device)
+    bool ItemPreviewRenderer::Initialize(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
     {
         std::lock_guard<std::mutex> lock(m_renderMutex);
         if (m_initialized) return true;
@@ -168,14 +168,12 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
         m_ownsDevice = false;
         m_device = a_device;
-        m_device->GetImmediateContext(&m_context);
-        if (m_context) {
-            ComPtr<ID3D11Multithread> multithread;
-            if (SUCCEEDED(m_context.As(&multithread)) && multithread) {
-                multithread->SetMultithreadProtected(TRUE);
-            }
+        if (a_context) {
+            m_context = a_context;
+        } else {
+            m_device->GetImmediateContext(&m_context);
         }
-        logger::info("[Thumbnail] Initialized offscreen thumbnail renderer on game D3D11 device");
+        logger::info("[Thumbnail] Initialized offscreen thumbnail renderer on game D3D11 device (Present-synchronized)");
 
         if (!m_device || !m_context) return false;
 
@@ -605,6 +603,12 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         ID3D11ClassInstance* psInst[1] = { nullptr };
         UINT psNum = 0;
         a_ctx->PSGetShader(&prevPS, psInst, &psNum);
+        UINT gsNum = 0;
+        a_ctx->GSGetShader(&prevGS, nullptr, &gsNum);
+        UINT hsNum = 0;
+        a_ctx->HSGetShader(&prevHS, nullptr, &hsNum);
+        UINT dsNum = 0;
+        a_ctx->DSGetShader(&prevDS, nullptr, &dsNum);
         a_ctx->IAGetInputLayout(&prevLayout);
         a_ctx->IAGetPrimitiveTopology(&prevTopology);
         a_ctx->VSGetConstantBuffers(0, 1, &prevVSCB);
@@ -613,6 +617,8 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         a_ctx->PSGetShaderResources(0, 1, &prevPSResource);
         numViewports = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         a_ctx->RSGetViewports(&numViewports, prevViewports);
+        numScissorRects = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        a_ctx->RSGetScissorRects(&numScissorRects, prevScissorRects);
         active = true;
     }
 
@@ -657,6 +663,15 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         a_ctx->PSSetShader(prevPS, nullptr, 0);
         if (prevPS) { prevPS->Release(); prevPS = nullptr; }
 
+        a_ctx->GSSetShader(prevGS, nullptr, 0);
+        if (prevGS) { prevGS->Release(); prevGS = nullptr; }
+
+        a_ctx->HSSetShader(prevHS, nullptr, 0);
+        if (prevHS) { prevHS->Release(); prevHS = nullptr; }
+
+        a_ctx->DSSetShader(prevDS, nullptr, 0);
+        if (prevDS) { prevDS->Release(); prevDS = nullptr; }
+
         a_ctx->IASetInputLayout(prevLayout);
         if (prevLayout) { prevLayout->Release(); prevLayout = nullptr; }
 
@@ -678,6 +693,12 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         } else {
             a_ctx->RSSetViewports(0, nullptr);
         }
+
+        if (numScissorRects > 0) {
+            a_ctx->RSSetScissorRects(numScissorRects, prevScissorRects);
+        } else {
+            a_ctx->RSSetScissorRects(0, nullptr);
+        }
     }
 
     void ItemPreviewRenderer::RestoreState(ID3D11DeviceContext* a_context)
@@ -692,18 +713,18 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         RestoreState(m_context.Get());
     }
 
-    bool ItemPreviewRenderer::RenderItemToBuffer(RE::TESBoundObject* a_item,
-                                                std::vector<uint8_t>& outRgbaPixels,
-                                                uint32_t& outWidth,
-                                                uint32_t& outHeight)
+    bool ItemPreviewRenderer::RenderModelToBuffer(const ItemModelData& modelData,
+                                                 bool isWeapon,
+                                                 bool isShield,
+                                                 float minRadius,
+                                                 std::vector<uint8_t>& outRgbaPixels,
+                                                 uint32_t& outWidth,
+                                                 uint32_t& outHeight)
     {
         std::lock_guard<std::mutex> lock(m_renderMutex);
-        if (!m_initialized || !a_item || !m_context) return false;
+        if (!m_initialized || !m_context || !modelData.valid || modelData.submeshes.empty()) return false;
 
         ID3D11DeviceContext* context = m_context.Get();
-
-        ItemModelData modelData = ItemMeshExtractor::ExtractItemModel(a_item);
-        if (!modelData.valid || modelData.submeshes.empty()) return false;
 
         if (!m_ownsDevice) {
             m_savedState.Capture(context);
@@ -737,8 +758,6 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
         context->ClearDepthStencilView(m_depthStencilView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
-        context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
-        context->ClearDepthStencilView(m_depthStencilView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
         float cx = modelData.boundingCenter[0];
         float cy = modelData.boundingCenter[1];
@@ -749,32 +768,6 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         float dz = modelData.aabbMax[2] - modelData.aabbMin[2];
 
         float radius = modelData.boundingRadius > 0.001f ? modelData.boundingRadius : (modelData.maxExtent * 0.65f);
-
-        bool isWeapon = (a_item && a_item->IsWeapon());
-        bool isShield = false;
-        float minRadius = 16.0f;
-
-        if (auto* armor = a_item ? a_item->As<RE::TESObjectARMO>() : nullptr) {
-            isShield = armor->IsShield();
-            using BipedSlot = RE::BIPED_MODEL::BipedObjectSlot;
-            uint32_t flags = static_cast<uint32_t>(armor->GetSlotMask());
-            if (flags & static_cast<uint32_t>(BipedSlot::kBody)) {
-                minRadius = 36.0f; // cuirass / dress
-            } else if (flags & (static_cast<uint32_t>(BipedSlot::kHead) | static_cast<uint32_t>(BipedSlot::kHair) | static_cast<uint32_t>(BipedSlot::kCirclet))) {
-                minRadius = 18.0f; // helmet / hood / circlet
-            } else if (flags & static_cast<uint32_t>(BipedSlot::kHands)) {
-                minRadius = 18.0f; // gloves / gauntlets
-            } else if (flags & static_cast<uint32_t>(BipedSlot::kFeet)) {
-                minRadius = 22.0f; // boots
-            } else if (flags & static_cast<uint32_t>(BipedSlot::kShield)) {
-                minRadius = 28.0f; // shield
-            } else {
-                minRadius = 10.0f; // jewelry / small accessory
-            }
-        } else if (isWeapon) {
-            minRadius = 24.0f;
-        }
-
         if (radius < minRadius) {
             radius = minRadius;
         }
@@ -825,6 +818,9 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
         context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+        context->GSSetShader(nullptr, nullptr, 0);
+        context->HSSetShader(nullptr, nullptr, 0);
+        context->DSSetShader(nullptr, nullptr, 0);
 
         ID3D11Buffer* cbs[1] = { m_constantBuffer.Get() };
         context->VSSetConstantBuffers(0, 1, cbs);
@@ -935,5 +931,42 @@ float4 PSMain(VS_OUT input, bool isFrontFace : SV_IsFrontFace) : SV_Target
         }
 
         return readSuccess;
+    }
+
+    bool ItemPreviewRenderer::RenderItemToBuffer(RE::TESBoundObject* a_item,
+                                                std::vector<uint8_t>& outRgbaPixels,
+                                                uint32_t& outWidth,
+                                                uint32_t& outHeight)
+    {
+        if (!a_item) return false;
+        ItemModelData modelData = ItemMeshExtractor::ExtractItemModel(a_item);
+        if (!modelData.valid || modelData.submeshes.empty()) return false;
+
+        bool isWeapon = a_item->IsWeapon();
+        bool isShield = false;
+        float minRadius = 16.0f;
+
+        if (auto* armor = a_item->As<RE::TESObjectARMO>()) {
+            isShield = armor->IsShield();
+            using BipedSlot = RE::BIPED_MODEL::BipedObjectSlot;
+            uint32_t flags = static_cast<uint32_t>(armor->GetSlotMask());
+            if (flags & static_cast<uint32_t>(BipedSlot::kBody)) {
+                minRadius = 36.0f;
+            } else if (flags & (static_cast<uint32_t>(BipedSlot::kHead) | static_cast<uint32_t>(BipedSlot::kHair) | static_cast<uint32_t>(BipedSlot::kCirclet))) {
+                minRadius = 18.0f;
+            } else if (flags & static_cast<uint32_t>(BipedSlot::kHands)) {
+                minRadius = 18.0f;
+            } else if (flags & static_cast<uint32_t>(BipedSlot::kFeet)) {
+                minRadius = 22.0f;
+            } else if (flags & static_cast<uint32_t>(BipedSlot::kShield)) {
+                minRadius = 28.0f;
+            } else {
+                minRadius = 10.0f;
+            }
+        } else if (isWeapon) {
+            minRadius = 24.0f;
+        }
+
+        return RenderModelToBuffer(modelData, isWeapon, isShield, minRadius, outRgbaPixels, outWidth, outHeight);
     }
 }

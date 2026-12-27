@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ItemMeshExtractor.h"
 #include <RE/Skyrim.h>
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -16,8 +17,16 @@ namespace OutfitWheeler::Thumbnail
     public:
         static ItemPreviewRenderer& GetSingleton();
 
-        bool Initialize(ID3D11Device* a_device);
+        bool Initialize(ID3D11Device* a_device, ID3D11DeviceContext* a_context = nullptr);
         [[nodiscard]] bool IsInitialized() const { return m_initialized; }
+
+        bool RenderModelToBuffer(const ItemModelData& a_modelData,
+                                 bool a_isWeapon,
+                                 bool a_isShield,
+                                 float a_minRadius,
+                                 std::vector<uint8_t>& outRgbaPixels,
+                                 uint32_t& outWidth,
+                                 uint32_t& outHeight);
 
         bool RenderItemToBuffer(RE::TESBoundObject* a_item,
                                 std::vector<uint8_t>& outRgbaPixels,
@@ -48,6 +57,9 @@ namespace OutfitWheeler::Thumbnail
             ID3D11RasterizerState* prevRS{ nullptr };
             ID3D11VertexShader* prevVS{ nullptr };
             ID3D11PixelShader* prevPS{ nullptr };
+            ID3D11GeometryShader* prevGS{ nullptr };
+            ID3D11HullShader* prevHS{ nullptr };
+            ID3D11DomainShader* prevDS{ nullptr };
             ID3D11InputLayout* prevLayout{ nullptr };
             D3D11_PRIMITIVE_TOPOLOGY prevTopology{ D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED };
             ID3D11Buffer* prevVSCB{ nullptr };
@@ -56,6 +68,8 @@ namespace OutfitWheeler::Thumbnail
             ID3D11ShaderResourceView* prevPSResource{ nullptr };
             D3D11_VIEWPORT prevViewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
             UINT numViewports{ D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE };
+            D3D11_RECT prevScissorRects[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+            UINT numScissorRects{ D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE };
             bool active{ false };
 
             void Capture(ID3D11DeviceContext* a_ctx);
