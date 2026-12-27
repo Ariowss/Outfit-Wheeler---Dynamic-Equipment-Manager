@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ItemMeshExtractor.h"
 #include <RE/Skyrim.h>
 #include <string>
 #include <queue>
@@ -25,6 +26,17 @@ namespace OutfitWheeler::Thumbnail
         uint32_t height{ 0 };
     };
 
+    struct PendingRenderTask
+    {
+        std::string modName;
+        uint32_t localFormID{ 0 };
+        uint32_t formID{ 0 };
+        ItemModelData modelData;
+        bool isWeapon{ false };
+        bool isShield{ false };
+        float minRadius{ 16.0f };
+    };
+
     class ItemThumbnailService
     {
     public:
@@ -39,6 +51,7 @@ namespace OutfitWheeler::Thumbnail
         void QueueItems(const std::vector<RE::TESBoundObject*>& a_items, bool a_highPriority = false);
 
         void ProcessQueue(uint32_t maxItemsPerFrame = 1);
+        void PumpRenderQueueOnPresent();
 
         void StartProcessing();
         [[nodiscard]] bool HasPendingItems() const;
@@ -52,6 +65,8 @@ namespace OutfitWheeler::Thumbnail
         ItemThumbnailService(const ItemThumbnailService&) = delete;
         ItemThumbnailService& operator=(const ItemThumbnailService&) = delete;
 
+        bool EnsurePresentHook();
+
         std::atomic<bool> m_initialized{ false };
         std::deque<RE::FormID> m_highPriorityQueue;
         std::deque<RE::FormID> m_normalPriorityQueue;
@@ -61,6 +76,9 @@ namespace OutfitWheeler::Thumbnail
         std::unordered_set<RE::FormID> m_failedFormIDs;
         std::mutex m_queueMutex;
         std::atomic<bool> m_processingScheduled{ false };
+
+        std::deque<PendingRenderTask> m_renderQueue;
+        std::mutex m_renderQueueMutex;
 
         std::mutex m_scheduleMutex;
         std::condition_variable m_scheduleCv;

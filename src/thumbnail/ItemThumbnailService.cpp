@@ -4,6 +4,8 @@
 #include "ItemPreviewRenderer.h"
 #include "../JSInterop.h"
 #include "../Settings.h"
+#include <d3d11.h>
+#include <dxgi.h>
 #include <atomic>
 
 extern std::atomic<bool> g_gameFullyLoaded;
@@ -12,6 +14,20 @@ extern std::atomic<bool> g_isEditModeOpen;
 
 namespace OutfitWheeler::Thumbnail
 {
+    namespace
+    {
+        using PresentFn = HRESULT(__stdcall*)(IDXGISwapChain*, UINT, UINT);
+        PresentFn g_originalPresent{ nullptr };
+        std::atomic<bool> g_presentHookInstalled{ false };
+
+        HRESULT __stdcall PresentThunk(IDXGISwapChain* a_chain, UINT a_sync, UINT a_flags)
+        {
+            if (g_showItemPreviews.load(std::memory_order_acquire)) {
+                ItemThumbnailService::GetSingleton().PumpRenderQueueOnPresent();
+            }
+            return g_originalPresent(a_chain, a_sync, a_flags);
+        }
+    }
     static void ResolveThumbnailKey(RE::TESBoundObject* a_item, std::string& outModName, uint32_t& outLocalFormID)
     {
         if (!a_item) {
@@ -57,6 +73,10 @@ namespace OutfitWheeler::Thumbnail
     void ItemThumbnailService::Shutdown()
     {
         if (m_stopWorker.exchange(true)) return;
+        {
+            std::lock_guard<std::mutex> lock(m_renderQueueMutex);
+            m_renderQueue.clear();
+        }
         m_saveCv.notify_all();
         m_scheduleCv.notify_all();
         if (m_saveWorkerThread.joinable()) {
@@ -67,8 +87,51 @@ namespace OutfitWheeler::Thumbnail
         }
     }
 
+    bool ItemThumbnailService::EnsurePresentHook()
+    {
+        if (!g_showItemPreviews.load(std::memory_order_acquire)) {
+            return false;
+        }
+        if (g_presentHookInstalled.load(std::memory_order_acquire)) {
+            return true;
+        }
+
+        auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+        if (!renderer) {
+            return false;
+        }
+        auto* chain = reinterpret_cast<IDXGISwapChain*>(renderer->GetRuntimeData().renderWindows[0].swapChain);
+        if (!chain) {
+            return false;
+        }
+
+        if (g_presentHookInstalled.exchange(true, std::memory_order_acq_rel)) {
+            return true;
+        }
+
+        auto** const vtbl = *reinterpret_cast<void***>(chain);
+        constexpr std::size_t kPresentSlot = 8;
+
+        DWORD oldProtect = 0;
+        if (!::VirtualProtect(&vtbl[kPresentSlot], sizeof(void*), PAGE_READWRITE, &oldProtect)) {
+            logger::warn("[Thumbnail] Failed to unprotect IDXGISwapChain vtable for Present hook");
+            g_presentHookInstalled.store(false, std::memory_order_release);
+            return false;
+        }
+
+        g_originalPresent = reinterpret_cast<PresentFn>(vtbl[kPresentSlot]);
+        vtbl[kPresentSlot] = reinterpret_cast<void*>(&PresentThunk);
+        ::VirtualProtect(&vtbl[kPresentSlot], sizeof(void*), oldProtect, &oldProtect);
+
+        logger::info("[Thumbnail] Installed lazy IDXGISwapChain::Present hook for Community Shaders-safe thumbnail rendering");
+        return true;
+    }
+
     bool ItemThumbnailService::Initialize()
     {
+        if (!g_showItemPreviews.load(std::memory_order_acquire)) {
+            return false;
+        }
         if (m_initialized) return true;
 
         auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
@@ -77,13 +140,18 @@ namespace OutfitWheeler::Thumbnail
             return false;
         }
 
-        auto* device = RE::BSGraphics::Renderer::GetDevice();
+        auto& rtData = renderer->GetRuntimeData();
+        auto* device = reinterpret_cast<ID3D11Device*>(rtData.forwarder);
+        if (!device) {
+            device = reinterpret_cast<ID3D11Device*>(RE::BSGraphics::Renderer::GetDevice());
+        }
+        auto* context = reinterpret_cast<ID3D11DeviceContext*>(rtData.context);
         if (!device) {
             logger::warn("[Thumbnail] Failed to get D3D11 device from Renderer");
             return false;
         }
 
-        m_initialized = ItemPreviewRenderer::GetSingleton().Initialize(reinterpret_cast<ID3D11Device*>(device));
+        m_initialized = ItemPreviewRenderer::GetSingleton().Initialize(device, context);
         if (m_initialized) {
             logger::info("[Thumbnail] ItemPreviewRenderer successfully initialized with D3D11 device");
         } else {
@@ -153,10 +221,11 @@ namespace OutfitWheeler::Thumbnail
         m_saveCv.notify_one();
     }
 
-    static int SafeRenderItemSEH(RE::TESBoundObject* a_item, std::vector<uint8_t>& a_pixels, uint32_t& a_w, uint32_t& a_h)
+    static int SafeRenderModelSEH(const PendingRenderTask& a_task, std::vector<uint8_t>& a_pixels, uint32_t& a_w, uint32_t& a_h)
     {
         __try {
-            return ItemPreviewRenderer::GetSingleton().RenderItemToBuffer(a_item, a_pixels, a_w, a_h) ? 1 : 0;
+            return ItemPreviewRenderer::GetSingleton().RenderModelToBuffer(
+                a_task.modelData, a_task.isWeapon, a_task.isShield, a_task.minRadius, a_pixels, a_w, a_h) ? 1 : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
             return -1;
@@ -176,26 +245,7 @@ namespace OutfitWheeler::Thumbnail
             return cache.GetRelativePath(modName, localFormID);
         }
 
-        if (!m_initialized) {
-            Initialize();
-        }
-
-        if (!m_initialized) {
-            return "";
-        }
-
-        std::vector<uint8_t> pixels;
-        uint32_t w = 0, h = 0;
-        int res = SafeRenderItemSEH(a_item, pixels, w, h);
-        if (res != 1 || pixels.empty()) {
-            return "";
-        }
-
-        auto destPath = cache.GetThumbnailPath(modName, localFormID);
-        if (cache.SaveRgbaToPng(destPath, pixels.data(), w, h)) {
-            return cache.GetRelativePath(modName, localFormID);
-        }
-
+        QueueItem(a_item, true);
         return "";
     }
 
@@ -394,13 +444,26 @@ namespace OutfitWheeler::Thumbnail
     void ItemThumbnailService::ProcessQueue(uint32_t maxItemsPerFrame)
     {
         if (!g_showItemPreviews.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lock(m_queueMutex);
-            m_highPriorityQueue.clear();
-            m_normalPriorityQueue.clear();
-            m_highPriorityFormIDs.clear();
-            m_queuedFormIDs.clear();
-            m_inFlightFormIDs.clear();
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                m_highPriorityQueue.clear();
+                m_normalPriorityQueue.clear();
+                m_highPriorityFormIDs.clear();
+                m_queuedFormIDs.clear();
+                m_inFlightFormIDs.clear();
+            }
+            {
+                std::lock_guard<std::mutex> rlock(m_renderQueueMutex);
+                m_renderQueue.clear();
+            }
             return;
+        }
+
+        {
+            std::lock_guard<std::mutex> rlock(m_renderQueueMutex);
+            if (m_renderQueue.size() >= 2) {
+                return;
+            }
         }
 
         uint32_t budget = (maxItemsPerFrame > 0) ? 1u : 0u;
@@ -444,76 +507,130 @@ namespace OutfitWheeler::Thumbnail
                 continue;
             }
 
-            {
-                std::string modName;
-                uint32_t localFormID = 0;
-                ResolveThumbnailKey(item, modName, localFormID);
+            std::string modName;
+            uint32_t localFormID = 0;
+            ResolveThumbnailKey(item, modName, localFormID);
 
-                if (!ThumbnailDiskCache::GetSingleton().HasThumbnail(modName, localFormID)) {
-                    if (!m_initialized) {
-                        Initialize();
-                    }
-                    if (m_initialized) {
-                        try {
-                            std::vector<uint8_t> pixels;
-                            uint32_t w = 0, h = 0;
-                            int res = SafeRenderItemSEH(item, pixels, w, h);
-                            if (res == 1 && !pixels.empty()) {
-                                EnqueueSaveTask(modName, localFormID, item->GetFormID(), std::move(pixels), w, h);
-                                logger::info("[Thumbnail] Rendered 3D thumbnail for [{}] 0x{:08X}", modName, localFormID);
-                            } else {
-                                {
-                                    std::lock_guard<std::mutex> lock(m_queueMutex);
-                                    m_inFlightFormIDs.erase(item->GetFormID());
-                                    m_failedFormIDs.insert(item->GetFormID());
-                                }
-                                if (res == -1) {
-                                    logger::warn("[Thumbnail] Hardware fault rendering [{}] 0x{:08X}", modName, localFormID);
-                                } else {
-                                    logger::warn("[Thumbnail] Failed to render thumbnail for [{}] 0x{:08X}", modName, localFormID);
-                                }
-                                NotifyThumbnailFailed(item->GetFormID());
-                            }
-                        } catch (const std::exception& e) {
-                            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
-                            {
-                                std::lock_guard<std::mutex> lock(m_queueMutex);
-                                m_inFlightFormIDs.erase(item->GetFormID());
-                                m_failedFormIDs.insert(item->GetFormID());
-                            }
-                            logger::warn("[Thumbnail] Exception rendering [{}] 0x{:08X}: {}", modName, localFormID, e.what());
-                            NotifyThumbnailFailed(item->GetFormID());
-                        } catch (...) {
-                            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
-                            {
-                                std::lock_guard<std::mutex> lock(m_queueMutex);
-                                m_inFlightFormIDs.erase(item->GetFormID());
-                                m_failedFormIDs.insert(item->GetFormID());
-                            }
-                            logger::warn("[Thumbnail] Unknown exception rendering [{}] 0x{:08X}", modName, localFormID);
-                            NotifyThumbnailFailed(item->GetFormID());
-                        }
-                    } else {
-                        {
-                            std::lock_guard<std::mutex> lock(m_queueMutex);
-                            m_inFlightFormIDs.erase(item->GetFormID());
-                            m_failedFormIDs.insert(item->GetFormID());
-                        }
-                        NotifyThumbnailFailed(item->GetFormID());
-                    }
-                    processed++;
-                } else {
+            if (!ThumbnailDiskCache::GetSingleton().HasThumbnail(modName, localFormID)) {
+                ItemModelData modelData = ItemMeshExtractor::ExtractItemModel(item);
+                if (!modelData.valid || modelData.submeshes.empty() || !EnsurePresentHook()) {
                     {
                         std::lock_guard<std::mutex> lock(m_queueMutex);
                         m_inFlightFormIDs.erase(item->GetFormID());
+                        m_failedFormIDs.insert(item->GetFormID());
                     }
-                    if (isHighPriority) {
-                        std::string relPath = ThumbnailDiskCache::GetSingleton().GetRelativePath(modName, localFormID);
-                        NotifyThumbnailReady(item->GetFormID(), relPath);
-                    }
-                    skipped++;
+                    NotifyThumbnailFailed(item->GetFormID());
+                    processed++;
+                    continue;
                 }
+
+                PendingRenderTask renderTask;
+                renderTask.modName = std::move(modName);
+                renderTask.localFormID = localFormID;
+                renderTask.formID = item->GetFormID();
+                renderTask.modelData = std::move(modelData);
+                renderTask.isWeapon = item->IsWeapon();
+                renderTask.isShield = false;
+                renderTask.minRadius = 16.0f;
+
+                if (auto* armor = item->As<RE::TESObjectARMO>()) {
+                    renderTask.isShield = armor->IsShield();
+                    using BipedSlot = RE::BIPED_MODEL::BipedObjectSlot;
+                    uint32_t flags = static_cast<uint32_t>(armor->GetSlotMask());
+                    if (flags & static_cast<uint32_t>(BipedSlot::kBody)) {
+                        renderTask.minRadius = 36.0f;
+                    } else if (flags & (static_cast<uint32_t>(BipedSlot::kHead) | static_cast<uint32_t>(BipedSlot::kHair) | static_cast<uint32_t>(BipedSlot::kCirclet))) {
+                        renderTask.minRadius = 18.0f;
+                    } else if (flags & static_cast<uint32_t>(BipedSlot::kHands)) {
+                        renderTask.minRadius = 18.0f;
+                    } else if (flags & static_cast<uint32_t>(BipedSlot::kFeet)) {
+                        renderTask.minRadius = 22.0f;
+                    } else if (flags & static_cast<uint32_t>(BipedSlot::kShield)) {
+                        renderTask.minRadius = 28.0f;
+                    } else {
+                        renderTask.minRadius = 10.0f;
+                    }
+                } else if (renderTask.isWeapon) {
+                    renderTask.minRadius = 24.0f;
+                }
+
+                {
+                    std::lock_guard<std::mutex> rlock(m_renderQueueMutex);
+                    m_renderQueue.push_back(std::move(renderTask));
+                }
+                processed++;
+            } else {
+                {
+                    std::lock_guard<std::mutex> lock(m_queueMutex);
+                    m_inFlightFormIDs.erase(item->GetFormID());
+                }
+                if (isHighPriority) {
+                    std::string relPath = ThumbnailDiskCache::GetSingleton().GetRelativePath(modName, localFormID);
+                    NotifyThumbnailReady(item->GetFormID(), relPath);
+                }
+                skipped++;
             }
+        }
+    }
+
+    void ItemThumbnailService::PumpRenderQueueOnPresent()
+    {
+        if (m_stopWorker.load(std::memory_order_acquire)) {
+            return;
+        }
+
+        PendingRenderTask task;
+        {
+            std::lock_guard<std::mutex> rlock(m_renderQueueMutex);
+            if (m_renderQueue.empty()) {
+                return;
+            }
+            task = std::move(m_renderQueue.front());
+            m_renderQueue.pop_front();
+        }
+
+        auto failTask = [this, formID = task.formID]() {
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                m_inFlightFormIDs.erase(formID);
+                m_failedFormIDs.insert(formID);
+            }
+            if (auto* taskInterface = SKSE::GetTaskInterface()) {
+                taskInterface->AddTask([formID]() { NotifyThumbnailFailed(formID); });
+            }
+        };
+
+        if (!m_initialized) {
+            Initialize();
+        }
+        if (!m_initialized) {
+            failTask();
+            return;
+        }
+
+        try {
+            std::vector<uint8_t> pixels;
+            uint32_t w = 0, h = 0;
+            int res = SafeRenderModelSEH(task, pixels, w, h);
+            if (res == 1 && !pixels.empty()) {
+                EnqueueSaveTask(task.modName, task.localFormID, task.formID, std::move(pixels), w, h);
+                logger::info("[Thumbnail] Rendered 3D thumbnail on Present for [{}] 0x{:08X}", task.modName, task.localFormID);
+            } else {
+                if (res == -1) {
+                    logger::warn("[Thumbnail] Hardware fault rendering [{}] 0x{:08X}", task.modName, task.localFormID);
+                } else {
+                    logger::warn("[Thumbnail] Failed to render thumbnail for [{}] 0x{:08X}", task.modName, task.localFormID);
+                }
+                failTask();
+            }
+        } catch (const std::exception& e) {
+            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
+            logger::warn("[Thumbnail] Exception rendering [{}] 0x{:08X}: {}", task.modName, task.localFormID, e.what());
+            failTask();
+        } catch (...) {
+            ItemPreviewRenderer::GetSingleton().EmergencyRestorePipeline();
+            logger::warn("[Thumbnail] Unknown exception rendering [{}] 0x{:08X}", task.modName, task.localFormID);
+            failTask();
         }
     }
 }
