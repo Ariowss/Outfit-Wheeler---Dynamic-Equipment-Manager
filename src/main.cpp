@@ -72,10 +72,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
         EnsurePrismaView();
     } else if (message->type == SKSE::MessagingInterface::kDataLoaded) {
         LoadData();
-        // INI is the user-editable source of truth for settings.  Loading it
-        // last prevents stale JSON settings from silently undoing manual edits.
         LoadINI();
-        OutfitWheeler::Thumbnail::ItemThumbnailService::GetSingleton().Initialize();
         ModCatalogManager::GetSingleton()->EnsureCatalogIndexed();
         EnsurePrismaView();
         WheelInputHandler::Register();
@@ -96,7 +93,6 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message) {
         LoadINI();
         EnsurePrismaView();
         SanitizeWardrobeContainer();
-        OutfitWheeler::Thumbnail::ItemThumbnailService::GetSingleton().Initialize();
         ExecutionQueue::GetSingleton()->ResetEnvironmentState();
         ExecutionQueue::GetSingleton()->RegisterEvents();
         HideWheel();
