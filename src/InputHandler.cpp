@@ -25,17 +25,20 @@
 using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 
 static inline XInputGetState_t GameXInputGetState() {
-    static const XInputGetState_t fn = []() -> XInputGetState_t {
-        for (const wchar_t* name : { L"xinput1_3.dll", L"xinput1_4.dll", L"xinput9_1_0.dll" }) {
-            if (HMODULE mod = ::GetModuleHandleW(name)) {
-                if (FARPROC proc = ::GetProcAddress(mod, "XInputGetState")) {
-                    return reinterpret_cast<XInputGetState_t>(proc);
-                }
+    static std::atomic<XInputGetState_t> cached{ nullptr };
+    if (auto fn = cached.load(std::memory_order_acquire)) {
+        return fn;
+    }
+    for (const wchar_t* name : { L"xinput1_3.dll", L"xinput1_4.dll", L"xinput9_1_0.dll" }) {
+        if (HMODULE mod = ::GetModuleHandleW(name)) {
+            if (FARPROC proc = ::GetProcAddress(mod, "XInputGetState")) {
+                auto fn = reinterpret_cast<XInputGetState_t>(proc);
+                cached.store(fn, std::memory_order_release);
+                return fn;
             }
         }
-        return nullptr;
-    }();
-    return fn;
+    }
+    return nullptr;
 }
 
 #define OUTFITWHEELER_EXPORTS
@@ -177,12 +180,41 @@ static bool GetActiveGamepadState(XINPUT_STATE* outState) {
     return false;
 }
 
+static bool IsGamepadModifierHeld(uint32_t modCode) {
+    if (modCode == 0) return true;
+    XINPUT_STATE xState;
+    if (GetActiveGamepadState(&xState)) {
+        if (modCode == 0x0009) return xState.Gamepad.bLeftTrigger > 30;
+        if (modCode == 0x000A) return xState.Gamepad.bRightTrigger > 30;
+        if ((xState.Gamepad.wButtons & modCode) != 0) return true;
+    }
+    return g_pressedGamepadKeys.contains(modCode);
+}
+
+static void DispatchGamepadStickAngle(float x, float y) {
+    float mag = std::sqrt(x * x + y * y);
+    if (mag < g_thumbstickDeadzone) return;
+
+    float phi = std::atan2(x, y);
+    if (phi < 0.0f) phi += 6.2831853f;
+
+    if (std::abs(phi - g_lastSentAngle) > 0.03f) {
+        g_lastSentAngle = phi;
+        SKSE::GetTaskInterface()->AddTask([phi]() {
+            if (PrismaUI && view != 0) {
+                PrismaUI->InteropCall(view, "setGamepadAngle", std::to_string(phi).c_str());
+            }
+        });
+    }
+}
+
 void OpenWheel(bool isEditMode) {
     // Do not make a transient PrismaUI load-order race permanent.  Input events
     // run on the game thread, so it is safe to retry view creation here.
     if (!PrismaUI || view == 0) EnsurePrismaView();
     if (!PrismaUI || view == 0) return;
 
+    g_lastSentAngle = -999.0f;
     bool wasEditMode = g_isEditModeOpen.exchange(isEditMode, std::memory_order_acq_rel);
     bool wasMenuOpen = isMenuOpen.exchange(true, std::memory_order_acq_rel);
     if (!wasMenuOpen) CaptureInputState();
@@ -302,6 +334,8 @@ void HideWheel() {
     g_isEditModeOpen.store(false, std::memory_order_release);
     g_isTyping.store(false, std::memory_order_release);
     g_hasLockedZoom.store(false, std::memory_order_release);
+    g_lastSentAngle = -999.0f;
+    g_pressedGamepadKeys.clear();
 
     RestoreInputState();
 
@@ -377,6 +411,7 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
     auto ui = RE::UI::GetSingleton();
     if (!ui) return RE::BSEventNotifyControl::kContinue;
 
+    bool xinputStickActive = false;
     if (!currentlyOpen) {
         if (isTypingActive) return RE::BSEventNotifyControl::kContinue;
 
@@ -390,6 +425,7 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                               ui->IsMenuOpen(MENU_LOADING);
 
         if (hasBlockingMenu || (ui->GameIsPaused() && !isInventoryOpen)) {
+            g_pressedGamepadKeys.clear();
             return RE::BSEventNotifyControl::kContinue;
         }
 
@@ -400,6 +436,8 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
             isMenuOpen.store(false, std::memory_order_release);
             g_isEditModeOpen.store(false, std::memory_order_release);
             g_isTyping.store(false, std::memory_order_release);
+            g_pressedGamepadKeys.clear();
+            g_lastSentAngle = -999.0f;
         }
     } else {
         if (!isEditMode) {
@@ -413,32 +451,12 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                 float ly = static_cast<float>(xState.Gamepad.sThumbLY) / 32767.0f;
                 float lMag = std::sqrt(lx * lx + ly * ly);
 
-                float useX = 0.0f;
-                float useY = 0.0f;
-                float useMag = 0.0f;
-
                 if (rMag >= g_thumbstickDeadzone) {
-                    useX = rx;
-                    useY = ry;
-                    useMag = rMag;
+                    xinputStickActive = true;
+                    DispatchGamepadStickAngle(rx, ry);
                 } else if (lMag >= g_thumbstickDeadzone) {
-                    useX = lx;
-                    useY = ly;
-                    useMag = lMag;
-                }
-
-                if (useMag >= g_thumbstickDeadzone) {
-                    float phi = std::atan2(useX, useY);
-                    if (phi < 0.0f) phi += 6.2831853f;
-
-                    if (std::abs(phi - g_lastSentAngle) > 0.03f) {
-                        g_lastSentAngle = phi;
-                        SKSE::GetTaskInterface()->AddTask([phi]() {
-                            if (PrismaUI && view != 0) {
-                                PrismaUI->InteropCall(view, "setGamepadAngle", std::to_string(phi).c_str());
-                            }
-                        });
-                    }
+                    xinputStickActive = true;
+                    DispatchGamepadStickAngle(lx, ly);
                 }
             }
         }
@@ -490,6 +508,12 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
     }
 
     for (auto event = *a_event; event; event = event->next) {
+        if (event->eventType == RE::INPUT_EVENT_TYPE::kThumbstick && currentlyOpen && !isEditMode && !xinputStickActive) {
+            auto* thumbEvent = static_cast<RE::ThumbstickEvent*>(event);
+            if (thumbEvent) {
+                DispatchGamepadStickAngle(thumbEvent->xValue, thumbEvent->yValue);
+            }
+        }
         if (event->eventType == RE::INPUT_EVENT_TYPE::kButton) {
             auto buttonEvent = event->AsButtonEvent();
             if (!buttonEvent) continue;
@@ -554,7 +578,7 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                     }
                 }
             } else if (device == RE::INPUT_DEVICE::kGamepad) {
-                if (buttonEvent->IsDown()) g_pressedGamepadKeys.insert(keyCode);
+                if (buttonEvent->IsPressed()) g_pressedGamepadKeys.insert(keyCode);
                 else if (buttonEvent->IsUp()) g_pressedGamepadKeys.erase(keyCode);
 
                 if (currentlyOpen && isEditMode) {
@@ -613,7 +637,7 @@ RE::BSEventNotifyControl WheelInputHandler::ProcessEvent(RE::InputEvent* const* 
                         }
                     } else if (!currentlyOpen) {
                         if (!isTypingActive && g_hotkeysEnabled.load(std::memory_order_acquire)) {
-                            bool gpPlayModMatch = (g_gamepadPlayModifier == 0) || g_pressedGamepadKeys.contains(g_gamepadPlayModifier);
+                            bool gpPlayModMatch = IsGamepadModifierHeld(g_gamepadPlayModifier);
                             bool gpTriggerPlay = (keyCode == g_gamepadPlayKey && gpPlayModMatch);
 
                             if (gpTriggerPlay) {
